@@ -51,6 +51,8 @@ const Store = (() => {
       year: Number(p.year) || null,
       archivedAt: Number(p.archivedAt) || 0,
       champion: str(p.champion), championId: p.championId != null ? p.championId : null, championTeam: str(p.championTeam),
+      runnerUp: str(p.runnerUp) || arr(p.ko).filter(m => m && m.stage === 'F' && p.champion).map(m => m.a === p.champion ? str(m.b) : m.b === p.champion ? str(m.a) : '')[0] || '',
+      runnerUpId: p.runnerUpId ?? null, third: str(p.third), thirdId: p.thirdId ?? null,
       double: !!p.double, koSize: Number(p.koSize) || 0, played: Number(p.played) || 0, total: Number(p.total) || 0,
       table: arr(p.table).filter(r => r && typeof r === 'object').map(r => ({ ...r, name: str(r.name), team: str(r.team) })),
       ko: arr(p.ko).filter(m => m && typeof m === 'object').map(m => ({ ...m, label: str(m.label), a: str(m.a), b: str(m.b), ta: str(m.ta), tb: str(m.tb), hs: m.hs ?? null, as: m.as ?? null, pen: m.pen ? str(m.pen) : null }))

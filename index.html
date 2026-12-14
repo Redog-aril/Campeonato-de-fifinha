@@ -3,7 +3,7 @@
 <title>Copa FIFA 26 entre amigos</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
 <!-- ?v= força o GitHub Pages/navegador a baixar a versão nova. Troque o número ao publicar mudanças. -->
-<link rel="stylesheet" href="css/styles.css?v=20261214b"></head>
+<link rel="stylesheet" href="css/styles.css?v=20261214c"></head>
 <body>
 <header class="top"><div class="in">
 <button class="burger" id="menuBtn" type="button" aria-label="Abrir menu" aria-expanded="false" aria-controls="menu"><span></span><span></span><span></span></button>
@@ -34,12 +34,11 @@
 <div class="g-body" id="gBody"><div class="g-in"><div class="g-grid">
 <section class="card" id="camp"></section>
 <div class="subtabs" id="subtabs" role="tablist" aria-label="Partes do campeonato">
-<button type="button" role="tab" data-tab="tabela" aria-selected="true">Classificação</button>
-<button type="button" role="tab" data-tab="jogos" aria-selected="false">Jogos</button>
+<button type="button" role="tab" data-tab="grupos" aria-selected="true">Classificação e jogos</button>
 <button type="button" role="tab" data-tab="ko" aria-selected="false">Mata-mata</button>
 </div>
-<section class="card" id="tabela"></section>
-<section class="card" id="jogos" hidden></section>
+<div id="duo"><section class="card" id="tabela"></section>
+<section class="card" id="jogos"></section></div>
 <section class="card" id="ko" hidden></section>
 </div></div></div>
 </section>
@@ -53,8 +52,8 @@
 </main>
 </div>
 
-<aside class="side" id="perfAside" aria-label="Perfis de jogadores"><section id="perfis"></section></aside>
+<aside class="side" id="perfAside" role="dialog" aria-modal="true" aria-label="Perfis de jogadores"><section id="perfis"></section></aside>
 <div class="scrim" id="scrim" hidden></div>
 <div class="champfx" id="champFx" hidden></div>
-<script src="js/config.js?v=20261214b"></script><script src="js/storage.js?v=20261214b"></script><script src="js/roulette.js?v=20261214b"></script><script src="js/tournament.js?v=20261214b"></script>
+<script src="js/config.js?v=20261214c"></script><script src="js/storage.js?v=20261214c"></script><script src="js/roulette.js?v=20261214c"></script><script src="js/tournament.js?v=20261214c"></script>
 </body></html>

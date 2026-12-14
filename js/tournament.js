@@ -16,7 +16,24 @@
 
   /* ---------- lógica ---------- */
   const koWin = m => !done(m) ? null : m.hs > m.as ? 'a' : m.as > m.hs ? 'b' : m.pen || null;
-  const slot = (t, s) => { if (!s) return null; if (s.p) return s.p; const m = s.w ? t.ko.find(x => x.id === s.w) : null; return m ? winner(t, m) : null; };
+  const slot = (t, s) => { if (!s) return null; if (s.p) return s.p; const m = t.ko.find(x => x.id === (s.w || s.l)), w = m && koWin(m); return w ? slot(t, m[s.l ? (w === 'a' ? 'b' : 'a') : w]) : null; };
+  const podium = t => { const f = t.ko.find(m => m.stage === 'F'), x = t.ko.find(m => m.stage === 'T'), w = f && koWin(f); return [w ? slot(t, f[w]) : null, w ? slot(t, f[w === 'a' ? 'b' : 'a']) : null, x ? winner(t, x) : null]; };
+  const mk = (id, stage, label, a, b) => ({ id, stage, label, a, b, hs: null, as: null, pen: null });
+  const third = () => mk('T3', 'T', '3º lugar', { l: 'S1' }, { l: 'S2' });
+  const nextName = () => {
+    const n = [...S().pastTournaments.map(p => p.name), ...S().hall.map(h => h.edition), T() && T().name].map(x => /^\s*bagres league(?:\s+(\d+))?\s*$/i.exec(x || '')).filter(Boolean).map(m => +m[1] || 1);
+    return n.includes(1) ? 'Bagres league ' + (Math.max(...n) + 1) : 'Bagres league';
+  };
+  // Posições do jogador: [1º, 2º, 3º].
+  const places = id => {
+    const first = new Set(), me = lbl(id), is = (i, n) => i != null ? i === id : n === me;
+    let second = 0, thd = 0;
+    S().hall.filter(h => h.playerId === id).forEach(h => first.add(String(h.id).replace('auto-', '')));
+    S().pastTournaments.forEach(p => { if (p.championId === id) first.add(String(p.id)); if (is(p.runnerUpId, p.runnerUp)) second++; if (is(p.thirdId, p.third)) thd++; });
+    if (T()) { const x = podium(T()); if (x[1] === id) second++; if (x[2] === id) thd++; }
+    return [first.size, second, thd];
+  };
+  let pq = '';
   const winner = (t, m) => { const w = m ? koWin(m) : null; return w ? slot(t, m[w]) : null; };
 
   function standings(t) {
@@ -49,16 +66,14 @@
 
   function genKO(t, n) {
     const st = standings(t).map(x => x.id), sd = i => ({ p: st[i - 1], seed: i });
-    const F = { id: 'F', stage: 'F', label: 'Final', a: { w: 'S1' }, b: { w: 'S2' } };
-    t.ko = n === 4
-      ? [{ id: 'S1', stage: 'S', label: 'Semifinal 1', a: sd(1), b: sd(4) }, { id: 'S2', stage: 'S', label: 'Semifinal 2', a: sd(2), b: sd(3) }, F]
-      : [{ id: 'QA', stage: 'Q', label: 'Jogo A', a: sd(3), b: sd(6) }, { id: 'QB', stage: 'Q', label: 'Jogo B', a: sd(4), b: sd(5) },
-         { id: 'S1', stage: 'S', label: 'Semifinal 1', a: sd(1), b: { w: 'QB' } }, { id: 'S2', stage: 'S', label: 'Semifinal 2', a: sd(2), b: { w: 'QA' } }, F];
-    t.ko.forEach(m => { m.hs = null; m.as = null; m.pen = null; });
+    const semi = (i, a, b) => mk('S' + i, 'S', 'Semifinal ' + i, a, b);
+    const base = n === 4 ? [semi(1, sd(1), sd(4)), semi(2, sd(2), sd(3))]
+      : [[1, 8], [4, 5], [3, 6], [2, 7]].map((p, i) => mk('Q' + (i + 1), 'Q', 'Quartas ' + (i + 1), sd(p[0]), sd(p[1]))).concat(semi(1, { w: 'Q1' }, { w: 'Q2' }), semi(2, { w: 'Q3' }, { w: 'Q4' }));
+    t.ko = base.concat(mk('F', 'F', 'Final', { w: 'S1' }, { w: 'S2' }), third());
     t.koSize = n; syncChampion(t);
   }
 
-  const resetAfter = (t, id) => t.ko.forEach(x => { if (x.a.w === id || x.b.w === id) { x.hs = x.as = x.pen = null; resetAfter(t, x.id); } });
+  const resetAfter = (t, id) => t.ko.forEach(x => { if ([x.a.w, x.a.l, x.b.w, x.b.l].includes(id)) { x.hs = x.as = x.pen = null; resetAfter(t, x.id); } });
 
   // Declara o campeão pela final e mantém a entrada automática no Hall.
   function syncChampion(t) {
@@ -81,6 +96,7 @@
       id: t.id, name: t.name, year: hall && hall.year ? hall.year : new Date().getFullYear(), archivedAt: Date.now(),
       double: !!t.double, koSize: t.koSize, preset: t.preset || '',
       championId: t.champion || null, champion: nm(t.champion), championTeam: tm(t.champion),
+      runnerUpId: podium(t)[1], runnerUp: nm(podium(t)[1]), thirdId: podium(t)[2], third: nm(podium(t)[2]),
       played: t.matches.filter(done).length, total: t.matches.length,
       table: standings(t).map((x, i) => ({ pos: i + 1, name: nm(x.id), team: tm(x.id), P: x.P, J: x.J, V: x.V, E: x.E, D: x.D, GP: x.GP, GC: x.GC, SG: x.SG })),
       ko: t.ko.map(m => {
@@ -148,7 +164,7 @@
       return;
     }
     el.innerHTML = `<div class="cr-head"><span class="cr-k">Próxima edição</span><h2>Criar novo campeonato</h2><p class="mut">Nenhum campeonato em andamento. Escolha os participantes, a lista da roleta e abra a edição.</p></div>
-      <div class="form"><label>Nome da edição<input id="tName" value="${esc(form.name || 'Campeonato ' + new Date().getFullYear())}"></label>
+      <div class="form"><label>Nome da edição<input id="tName" value="${esc(form.name || nextName())}"></label>
       <label>Formato<select id="tMode"><option value="1">Turno único</option><option value="2" ${form.mode === '2' ? 'selected' : ''}>Turno e returno</option></select></label></div>
       <fieldset><legend>Participantes (4 a 12)</legend>
       <div class="picks">${S().players.map(p => `<label class="pick"><input type="checkbox" data-pick="${esc(p.id)}" ${picked.has(p.id) ? 'checked' : ''}>${esc(lbl(p.id))}</label>`).join('') || '<p class="mut">Nenhum jogador salvo ainda. Cadastre abaixo.</p>'}</div>
@@ -171,9 +187,9 @@
       const ids = [...picked].filter(P), l = list(), pre = S().roulette.preset;
       if (ids.length < 4 || ids.length > 12) { $('#tErr').textContent = 'Escolha entre 4 e 12 participantes para montar o mata-mata.'; return; }
       if (l.length < ids.length) { $('#tErr').textContent = `A roleta de ${PRE[pre].label} tem ${l.length} ${l.length === 1 ? 'opção' : 'opções'} e há ${ids.length} participantes. Adicione mais opções para que ninguém repita time.`; return; }
-      S().tournament = { id: Store.uid(), name: $('#tName').value.trim() || 'Campeonato', double: $('#tMode').value === '2', players: ids, draws: {}, teamList: l, preset: pre, matches: [], ko: [], koSize: 0, champion: null };
+      S().tournament = { id: Store.uid(), name: $('#tName').value.trim() || nextName(), double: $('#tMode').value === '2', players: ids, draws: {}, teamList: l, preset: pre, matches: [], ko: [], koSize: 0, champion: null };
       picked = new Set(); form.name = ''; form.mode = '1';
-      Store.setUi('open', true); ctab = 'tabela'; Store.setUi('ctab', ctab);
+      Store.setUi('open', true); ctab = 'grupos'; Store.setUi('ctab', ctab);
       Store.save(); render();
     };
   }
@@ -181,7 +197,8 @@
   // "Encerrar e arquivar": guarda o resumo no histórico, soma gols/jogos aos perfis e libera a próxima edição.
   function archive(t) {
     const hint = t.champion ? 'O campeão continua no Hall.' : 'Ainda não há campeão: a edição fica no histórico sem campeão.';
-    if (!confirm(`Encerrar e arquivar "${t.name}"? A edição vai para Campeonatos passados, gols e jogos serão somados aos perfis e você poderá criar a próxima. ${hint}`)) return;
+    const open3 = t.ko.some(m => m.stage === 'T') && !podium(t)[2] ? ' A disputa de 3º lugar ainda não foi decidida.' : '';
+    if (!confirm(`Encerrar e arquivar "${t.name}"? A edição vai para Campeonatos passados, gols e jogos serão somados aos perfis e você poderá criar a próxima. ${hint}${open3}`)) return;
     const snap = snapshot(t);
     t.players.forEach(id => { const p = P(id), s = live(t, id); if (p) { p.goals += s.g; p.games += s.j; } });
     S().pastTournaments = [snap, ...S().pastTournaments.filter(x => x.id !== snap.id)];
@@ -201,22 +218,23 @@
       ${ph === 'draw' && !adm() ? '<p class="mut">O admin está sorteando os times.</p>' : ''}
       ${ph === 'draw' && adm() && !avail.length ? '<p class="err">Não há times livres na roleta para os jogadores que faltam. Reinicie o campeonato e aumente a lista.</p>' : ''}
       <div class="${wheel ? 'split' : ''}">
-      ${wheel ? `<div><p class="who-now">Sorteando para ${Store.avatar(P(next), { size: 'sm' })}<b>${esc(lbl(next))}</b></p><div class="wheel"><canvas id="wheel" width="640" height="640" aria-label="Roleta de times"></canvas><i class="ptr"></i></div><button class="btn big" id="spin" type="button">Girar roleta</button><p id="spinMsg" class="champ" aria-live="polite" hidden></p></div>` : ''}
+      ${wheel ? `<div><p class="who-now">Sorteando para ${Store.avatar(P(next), { size: 'sm' })}<b>${esc(lbl(next))}</b></p><div class="wheel"><canvas id="wheel" width="640" height="640" aria-label="Roleta de times"></canvas><i class="ptr"></i></div><button class="btn big" id="spin" type="button">Girar roleta</button><button class="link skip" id="skip" type="button">Pular roleta</button><p id="spinMsg" class="champ" aria-live="polite" hidden></p></div>` : ''}
       <div><ul class="draws">${t.players.map(id => `<li><span>${esc(lbl(id))}</span><b>${esc(team(id)) || '<i class="mut">aguardando</i>'}</b></li>`).join('')}</ul>
       ${adm() && ph === 'draw' ? '<div class="acts"><button class="btn alt danger" id="tReset" type="button">Reiniciar campeonato</button></div>' : ''}</div></div>
       ${finish}
       ${adm() && ph !== 'draw' ? '<div class="acts"><button class="btn alt danger" id="tReset" type="button">Reiniciar campeonato</button></div>' : ''}`;
     if (wheel) {
       const R = mkWheel($('#wheel'), avail);
+      const give = tm => { t.draws[next] = tm.name; if (!t.players.some(id => !t.draws[id])) genMatches(t); Store.save(); };
       $('#spin').onclick = async e => {
-        e.target.disabled = true;
+        e.target.disabled = $('#skip').disabled = true;
         const tm = await R.spin();
         if (!tm) { e.target.disabled = false; return; }
-        t.draws[next] = tm.name;
+        give(tm);
         const m = $('#spinMsg'); m.hidden = false; m.textContent = `${lbl(next)} ficou com ${tm.name}!`;
-        if (!t.players.some(id => !t.draws[id])) genMatches(t);
-        Store.save(); setTimeout(render, 1800);
+        setTimeout(render, 1800);
       };
+      $('#skip').onclick = () => { give(avail[rnd(avail.length)]); render(); };
     }
     const rp = $('#replay'); if (rp) rp.onclick = () => fx(t.champion);
     const rs = $('#tReset'), ar = $('#tArchive');
@@ -235,7 +253,7 @@
       const pl = p.championId != null ? P(p.championId) : null;
       const tab = p.table.length ? `<div class="scroll"><table><thead><tr><th>#</th><th class="nm">Jogador</th><th>Pts</th><th>J</th><th>V</th><th>E</th><th>D</th><th>SG</th></tr></thead><tbody>${p.table.map(r => `<tr><td>${esc(r.pos)}</td><td class="nm">${esc(r.name)}<small>${esc(r.team)}</small></td><td class="pts">${esc(r.P)}</td><td>${esc(r.J)}</td><td>${esc(r.V)}</td><td>${esc(r.E)}</td><td>${esc(r.D)}</td><td>${esc(r.SG)}</td></tr>`).join('')}</tbody></table></div>` : '';
       const ko = p.ko.length ? `<h3>Mata-mata</h3><div class="pk">${p.ko.map(m => `<div class="${m.stage === 'F' ? 'f' : ''}"><span class="pl">${esc(m.label)}</span><span class="pm">${esc(m.a || '?')} <b>${esc(sc(m.hs, m.as))}</b> ${esc(m.b || '?')}${m.pen ? `<small>Pênaltis: ${esc(m.pen)}</small>` : ''}</span></div>`).join('')}</div>` : '';
-      const meta = [p.total ? `${p.played} de ${p.total} jogos com placar` : '', p.double ? 'turno e returno' : 'turno único', p.koSize ? `mata-mata Top ${p.koSize}` : ''].filter(Boolean).join(' · ');
+      const meta = [p.total ? `${p.played} de ${p.total} jogos com placar` : '', p.double ? 'turno e returno' : 'turno único', p.koSize ? `mata-mata Top ${p.koSize}` : '', p.runnerUp ? `2º ${p.runnerUp}` : '', p.third ? `3º ${p.third}` : ''].filter(Boolean).join(' · ');
       return `<details class="pastd${p.champion ? ' has' : ''}"><summary>${p.champion ? Store.avatar(pl, { size: 'sm', name: p.champion }) : ''}<span class="pi"><b>${esc(p.name)}</b><span class="ps">${esc(p.year || '')}${p.year ? ' · ' : ''}${p.champion ? `Campeão: <em>${esc(p.champion)}</em>${p.championTeam ? ' (' + esc(p.championTeam) + ')' : ''}` : 'Sem campeão definido'}</span></span></summary>
         <div class="past-body">${tab || ko ? tab + ko : '<p class="mut">Resumo desta edição não disponível.</p>'}<p class="mut pmeta">${esc(meta)}</p></div></details>`;
     }).join('') : '<p class="mut">Nenhuma edição arquivada ainda. Quando o admin usar "Encerrar e arquivar", a edição aparece aqui com campeão e resumo.</p>');
@@ -247,8 +265,8 @@
     if (!t) { el.innerHTML = ''; return; }
     if (phase(t) === 'draw') { el.innerHTML = '<h2>Classificação</h2><p class="mut">A tabela aparece depois do sorteio.</p>'; return; }
     el.innerHTML = `<h2>Classificação</h2><div class="scroll"><table><thead><tr><th>#</th><th class="nm">Jogador</th><th>Pts</th><th>J</th><th>V</th><th>E</th><th>D</th><th>GP</th><th>GC</th><th>SG</th></tr></thead><tbody>
-      ${standings(t).map((x, i) => `<tr class="${i < 4 ? 'q' : i < 6 ? 'q2' : ''}"><td>${i + 1}</td><td class="nm">${esc(lbl(x.id))}<small>${esc(team(x.id))}</small></td><td class="pts">${x.P}</td><td>${x.J}</td><td>${x.V}</td><td>${x.E}</td><td>${x.D}</td><td>${x.GP}</td><td>${x.GC}</td><td>${x.SG}</td></tr>`).join('')}
-      </tbody></table></div><small>Faixa escura: Top 4. Faixa clara: 5º e 6º (Top 6). Desempate: pontos, saldo, gols pró.</small>`;
+      ${standings(t).map((x, i) => `<tr class="${i < 4 ? 'q' : i < 8 ? 'q2' : ''}"><td>${i + 1}</td><td class="nm">${esc(lbl(x.id))}<small>${esc(team(x.id))}</small></td><td class="pts">${x.P}</td><td>${x.J}</td><td>${x.V}</td><td>${x.E}</td><td>${x.D}</td><td>${x.GP}</td><td>${x.GC}</td><td>${x.SG}</td></tr>`).join('')}
+      </tbody></table></div><small>Faixa escura: Top 4. Faixa clara: 5º ao 8º (Top 8). Desempate: pontos, saldo, gols pró.</small>`;
   }
 
   const progress = () => { const t = T(), el = $('#gProg'); if (t && el) el.textContent = `${t.matches.filter(done).length} de ${t.matches.length} jogos com placar`; };
@@ -258,7 +276,9 @@
     if (!t) { el.innerHTML = ''; return; }
     if (!t.matches.length) { el.innerHTML = '<h2>Jogos</h2><p class="mut">Os confrontos são gerados quando o sorteio termina.</p>'; return; }
     const sc = (m, k) => adm() ? `<input class="n" type="number" min="0" inputmode="numeric" data-g="${m.id}" data-side="${k}" value="${m[k] ?? ''}" aria-label="Gols de ${esc(lbl(k === 'hs' ? m.a : m.b))}">` : `<span>${m[k] ?? '–'}</span>`;
+    const y = el.querySelector('.mlist')?.scrollTop || 0;
     el.innerHTML = `<h2>Jogos</h2><p class="mut" id="gProg"></p><div class="mlist">${t.matches.map(m => `<div class="m"><span class="r">${esc(lbl(m.a))}<small>${esc(team(m.a))}</small></span><span class="sc">${sc(m, 'hs')}<i class="vs">x</i>${sc(m, 'as')}</span><span class="l">${esc(lbl(m.b))}<small>${esc(team(m.b))}</small></span></div>`).join('')}</div>`;
+    el.querySelector('.mlist').scrollTop = y;
     progress();
   }
 
@@ -268,7 +288,7 @@
       const id = ids[i], k = side === 'a' ? 'hs' : 'as';
       const who = id
         ? `<div class="who">${s.seed ? `<span class="seed">${s.seed}º</span>` : ''}<span>${esc(lbl(id))}<small>${esc(team(id))}</small></span></div>`
-        : `<div class="who mut"><span>Vencedor ${esc((t.ko.find(x => x.id === s.w) || {}).label || '')}</span></div>`;
+        : `<div class="who mut"><span>${s.l ? 'Perdedor' : 'Vencedor'} ${esc((t.ko.find(x => x.id === (s.w || s.l)) || {}).label || '')}</span></div>`;
       const score = adm() && ready ? `<input class="n" type="number" min="0" inputmode="numeric" data-ko="${m.id}" data-side="${k}" value="${m[k] ?? ''}" aria-label="Gols de ${esc(lbl(id))}">` : `<b>${m[k] ?? ''}</b>`;
       return `<div class="row ${w === side ? 'win' : ''}">${who}${score}</div>`;
     };
@@ -293,10 +313,10 @@
     const box = id => { const e = bk.querySelector(`.bm[data-m="${id}"]`); return e && rel(e.getBoundingClientRect()); };
     let h = '';
     t.ko.forEach(m => ['a', 'b'].forEach(k => {
-      const s = m[k]; if (!s.w) return;
-      const a = box(s.w), b = box(m.id); if (!a || !b) return;
+      const s = m[k], from = s.w || s.l; if (!from) return;
+      const a = box(from), b = box(m.id); if (!a || !b) return;
       const right = a.cx < b.cx, x1 = right ? a.r : a.l, x2 = right ? b.l : b.r, xm = (x1 + x2) / 2;
-      h += `<path class="${winner(t, t.ko.find(x => x.id === s.w)) ? 'on' : ''}" d="M${x1} ${a.cy}H${xm}V${b.cy}H${x2}"/>`;
+      h += `<path class="${s.l ? 'l' : winner(t, t.ko.find(x => x.id === from)) ? 'on' : ''}" d="M${x1} ${a.cy}H${xm}V${b.cy}H${x2}"/>`;
     }));
     bk.querySelectorAll('.bye').forEach(c => {
       const b = box(c.dataset.to); if (!b) return;
@@ -313,16 +333,15 @@
     const el = $('#ko'), t = T();
     if (!t) { el.innerHTML = ''; return; }
     if (phase(t) === 'draw') { el.innerHTML = '<h2>Mata-mata</h2><p class="mut">O chaveamento aparece depois da fase de grupos.</p>'; return; }
-    const ctl = adm() ? `<div class="acts">${[4, 6].map(n => `<button class="btn alt" data-gen="${n}" ${t.players.length < n ? 'disabled' : ''}>${t.ko.length ? 'Mudar para' : 'Gerar'} Top ${n}</button>`).join('')}</div>` : '';
-    if (!t.ko.length) el.innerHTML = '<h2>Mata-mata</h2><p class="mut">Definido ao fim da fase de grupos: Top 4 (semifinais) ou Top 6 (quartas para 3º ao 6º; 1º e 2º esperam nas semifinais).</p>' + ctl;
+    const ctl = adm() ? `<div class="acts">${[4, 8].map(n => `<button class="btn alt" data-gen="${n}" ${t.players.length < n ? 'disabled' : ''}>${t.ko.length ? 'Mudar para' : 'Gerar'} Top ${n}</button>`).join('')}</div>` : '';
+    if (!t.ko.length) el.innerHTML = '<h2>Mata-mata</h2><p class="mut">Definido ao fim da fase de grupos: Top 4 (semifinais) ou Top 8 (quartas, semifinais e final), sempre com disputa de 3º lugar.</p>' + ctl;
     else {
       // Espelhado: lado esquerdo e direito convergem para a Grande Final no centro.
-      const order = t.koSize === 6 ? ['QB', 'S1', 'F', 'S2', 'QA'] : ['S1', 'F', 'S2'], cw = t.champion;
-      const col = id => {
-        const m = t.ko.find(x => x.id === id); if (!m) return '';
-        const bye = t.koSize === 6 && m.stage === 'S' && m.a.p ? `<div class="bye" data-to="${m.id}"><b>${m.a.seed}º ${esc(lbl(m.a.p))}</b><small>vaga direta na semifinal</small></div>` : '';
-        const under = m.stage === 'F' && cw ? `<div class="under">${Store.avatar(P(cw), { size: 'md', crown: true })}<b>${esc(lbl(cw))}</b><small>${esc(team(cw))}</small></div>` : '';
-        return `<div class="bcol st-${m.stage}"><div class="bn">${bye}${koCard(t, m)}${under}</div></div>`;
+      const n = t.koSize, cw = t.champion;
+      const order = n === 8 ? [['Q1', 'Q2'], ['S1'], ['F', 'T3'], ['S2'], ['Q3', 'Q4']] : n === 6 ? [['QB'], ['S1'], ['F', 'T3'], ['S2'], ['QA']] : [['S1'], ['F', 'T3'], ['S2']];
+      const col = ids => {
+        const ms = ids.map(id => t.ko.find(x => x.id === id)).filter(Boolean); if (!ms.length) return '';
+        return `<div class="bcol st-${ms[0].stage}">${ms.map(m => `<div class="bn">${koCard(t, m)}${m.stage === 'F' && cw ? `<div class="under">${Store.avatar(P(cw), { size: 'md', crown: true })}<b>${esc(lbl(cw))}</b><small>${esc(team(cw))}</small></div>` : ''}</div>`).join('')}</div>`;
       };
       el.innerHTML = `<h2>Mata-mata</h2><div class="bk-scroll"><div class="bk k${t.koSize}${cw ? ' has-champ' : ''}"><svg class="bk-svg" aria-hidden="true"></svg>${order.map(col).join('')}</div></div>` + ctl;
       const bk = el.querySelector('.bk');
@@ -340,9 +359,9 @@
 
   // Sub-abas do campeonato: só uma lista fica na tela de cada vez.
   function renderTabs() {
-    const t = T(), ok = ['tabela', 'jogos', 'ko'];
-    if (!ctab) { const s = Store.getUi('ctab'); ctab = ok.includes(s) ? s : 'tabela'; }
-    ok.forEach(k => { const e = $('#' + k); if (e) e.hidden = !t || k !== ctab; });
+    const t = T(), ok = ['grupos', 'ko'];
+    if (!ctab) { const s = Store.getUi('ctab'); ctab = ok.includes(s) ? s : 'grupos'; }
+    ok.forEach(k => { const e = $(k === 'grupos' ? '#duo' : '#ko'); if (e) e.hidden = !t || k !== ctab; });
     document.querySelectorAll('#subtabs [data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === ctab));
     if (ctab === 'ko') requestAnimationFrame(drawLinks);
   }
@@ -376,10 +395,13 @@
   function renderProfiles() {
     const el = $('#perfis'), t = T();
     el.innerHTML = `<div class="ph"><h2>Perfis</h2><button class="x" id="perfX" type="button" aria-label="Fechar perfis">×</button></div>${adm() ? '<div class="form"><input id="pName" placeholder="Novo jogador" aria-label="Nome"><input id="pNick" placeholder="Apelido" aria-label="Apelido"><input id="pFile" type="file" accept="image/*" aria-label="Foto (opcional)"><button class="btn alt" id="pAdd" type="button">Cadastrar</button></div>' : ''}
-      <div class="profiles">${S().players.map(p => {
-        const s = t ? live(t, p.id) : { g: 0, j: 0 }, titles = S().hall.filter(h => h.playerId === p.id).length;
-        return `<article class="prof">${Store.avatar(p, { size: 'md', crown: titles > 0 })}<div class="pi"><h3>${esc(p.name)}</h3><p class="mut">${esc(p.nick || '')}</p></div><dl><div><dt>Gols</dt><dd>${p.goals + s.g}</dd></div><div><dt>Jogos</dt><dd>${p.games + s.j}</dd></div><div><dt>Títulos</dt><dd>${titles}</dd></div></dl>${adm() ? `<div class="pa"><button class="link" data-edit="${p.id}">Editar</button><button class="link" data-foto="${p.id}">Foto</button><button class="link" data-url="${p.id}">Foto (URL)</button>${p.foto ? `<button class="link" data-nofoto="${p.id}">Sem foto</button>` : ''}<button class="link" data-del="${p.id}">Excluir</button><input type="file" accept="image/*" hidden data-file="${p.id}"></div>` : ''}</article>`;
+      <input id="pQ" type="search" placeholder="Buscar jogador" aria-label="Buscar jogador" value="${esc(pq)}">
+      <div class="profiles">${S().players.map(p => ({ p, c: places(p.id) })).sort((x, y) => y.c[0] - x.c[0] || y.c[1] - x.c[1] || y.c[2] - x.c[2]).map(({ p, c }) => {
+        const s = t ? live(t, p.id) : { g: 0, j: 0 };
+        return `<article class="prof pc${c[0] ? ' champ' : ''}" data-n="${esc(lbl(p.id).toLowerCase())}"><div class="who">${Store.avatar(p, { size: 'lg', crown: c[0] > 0 })}<h3>${esc(p.name)}</h3><p class="mut">${esc(p.nick || '')}</p></div><dl class="pod">${['Campeão', 'Vice', '3º lugar'].map((n, i) => `<div><i class="star s${i + 1}" aria-hidden="true">${i + 1}</i><dt>${n}</dt><dd>${c[i]}</dd></div>`).join('')}</dl><dl class="st">${[['⚽', 'Jogos', p.games + s.j], ['🥅', 'Gols', p.goals + s.g], ['🏆', 'Títulos', c[0]]].map(x => `<div><dt>${x[0]} ${x[1]}</dt><dd>${x[2]}</dd></div>`).join('')}</dl>${adm() ? `<div class="pa"><button class="link" data-edit="${p.id}">Editar</button><button class="link" data-foto="${p.id}">Foto</button><button class="link" data-url="${p.id}">Foto (URL)</button>${p.foto ? `<button class="link" data-nofoto="${p.id}">Sem foto</button>` : ''}<button class="link" data-del="${p.id}">Excluir</button><input type="file" accept="image/*" hidden data-file="${p.id}"></div>` : ''}</article>`;
       }).join('') || '<p class="mut">Nenhum jogador cadastrado.</p>'}</div>`;
+    const filter = () => el.querySelectorAll('.pc').forEach(c => { c.hidden = !c.dataset.n.includes(pq.trim().toLowerCase()); });
+    $('#pQ').oninput = e => { pq = e.target.value; filter(); }; filter();
     const add = $('#pAdd');
     if (add) add.onclick = async () => {
       const n = $('#pName').value.trim(), f = $('#pFile').files[0]; if (!n) return;
@@ -484,7 +506,7 @@
       <label class="rs-who">Quem vai girar?<input id="rWho" list="rPlayers" maxlength="40" autocomplete="off" placeholder="Nome do jogador ou convidado" value="${esc(RD.who)}"></label><datalist id="rPlayers">${pn.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
       <div class="wheel lg"><canvas id="rWheel" width="640" height="640" aria-label="Roleta de times"></canvas><i class="ptr"></i></div>
       <label class="chk"><input type="checkbox" id="rNoRep" ${RD.norepeat ? 'checked' : ''}>Não repetir times já sorteados</label>
-      <button class="btn big" id="rSpin" type="button">Girar roleta</button>
+      <button class="btn big" id="rSpin" type="button">Girar roleta</button><button class="link skip" id="rSkip" type="button">Pular roleta</button>
       <p id="rMsg" class="champ" aria-live="polite" hidden></p></div>
       <div><h3>Sorteados na resenha</h3><ul class="draws" id="rHist"></ul><p class="mut" id="rLeft"></p>
       <div class="acts"><button class="btn alt" id="rClear" type="button">Limpar sorteados</button></div></div></div>`;
@@ -495,6 +517,16 @@
     h.innerHTML = RD.hist.map(x => `<li><span>${esc(x.who || 'Alguém')}</span><b>${esc(x.team)}</b></li>`).join('') || '<li class="mut">Nada sorteado ainda.</li>';
     const all = rTeams(), left = RD.norepeat ? all.filter(x => !RD.used.includes(x.name)).length : all.length;
     $('#rLeft').textContent = RD.norepeat ? `${left} de ${all.length} times ainda na roleta.` : `Todos os ${all.length} times na roleta.`;
+  }
+
+  function rRecord(who, tm) {
+    RD.who = who; RD.hist.unshift({ who, team: tm.name, at: Date.now() }); RD.hist = RD.hist.slice(0, 20);
+    if (!RD.used.includes(tm.name)) RD.used.push(tm.name);
+    rSave();
+  }
+  function rSay(who, tm) {
+    const m = $('#rMsg'); if (!m) return;
+    m.hidden = false; m.textContent = (who ? `${who} ficou com ${tm.name}!` : `Time sorteado: ${tm.name}!`) + (RD.refilled ? ' Todos os times já tinham saído, a roleta foi reabastecida.' : '');
   }
 
   function bindRoleta() {
@@ -510,15 +542,18 @@
       if (!pool.length) return;
       RD.wheel.setTeams(pool);
       const btn = $('#rSpin'), who = $('#rWho').value.trim().slice(0, 40), m = $('#rMsg'), host = $('#rlRes');
-      RD.spinning = true; btn.disabled = true; $('#rWho').disabled = true; $('#rNoRep').disabled = true; m.hidden = true; if (host) host.inert = true;
+      RD.spinning = true; btn.disabled = $('#rSkip').disabled = true; $('#rWho').disabled = true; $('#rNoRep').disabled = true; m.hidden = true; if (host) host.inert = true;
       const tm = await RD.wheel.spin();
       RD.spinning = false; if (host) host.inert = false;
-      RD.who = who; RD.hist.unshift({ who, team: tm.name, at: Date.now() }); RD.hist = RD.hist.slice(0, 20);
-      if (!RD.used.includes(tm.name)) RD.used.push(tm.name);
-      rSave();
-      m.hidden = false; m.textContent = (who ? `${who} ficou com ${tm.name}!` : `Time sorteado: ${tm.name}!`) + (RD.refilled ? ' Todos os times já tinham saído, a roleta foi reabastecida.' : '');
+      rRecord(who, tm); rSay(who, tm); $('#rSkip').disabled = false;
       btn.disabled = false; $('#rWho').disabled = false; $('#rNoRep').disabled = false;
       paintHist();
+    };
+    $('#rSkip').onclick = () => {
+      RD.refilled = false;
+      const pool = rPool(); if (!pool.length) return;
+      const who = $('#rWho').value.trim().slice(0, 40), tm = pool[rnd(pool.length)];
+      rRecord(who, tm); renderResenha(); rSay(who, tm);
     };
   }
 
@@ -603,7 +638,7 @@
   }
   window.addEventListener('hashchange', () => syncView(true));
 
-  function render() { renderHead(); renderCreate(); renderCamp(); renderTabs(); renderTable(); renderGames(); renderKO(); renderPast(); renderProfiles(); syncView(false); }
+  function render() { const c = T(); if (c && c.ko.some(m => m.id === 'S2') && !c.ko.some(m => m.stage === 'T')) c.ko.push(third()); renderHead(); renderCreate(); renderCamp(); renderTabs(); renderTable(); renderGames(); renderKO(); renderPast(); renderProfiles(); syncView(false); }
 
   // Placares: só o admin recebe campos de edição; a mudança atualiza tabela e perfis sem duplicar contagem.
   document.addEventListener('change', async e => {

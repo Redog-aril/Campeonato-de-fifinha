@@ -30,7 +30,7 @@
     let second = 0, thd = 0;
     S().hall.filter(h => h.playerId === id).forEach(h => first.add(String(h.id).replace('auto-', '')));
     S().pastTournaments.forEach(p => { if (p.championId === id) first.add(String(p.id)); if (is(p.runnerUpId, p.runnerUp)) second++; if (is(p.thirdId, p.third)) thd++; });
-    if (T()) { const x = podium(T()); if (x[1] === id) second++; if (x[2] === id) thd++; }
+    if (T()) { const x = podium(T()); if (x[0] === id) first.add(String(T().id)); if (x[1] === id) second++; if (x[2] === id) thd++; }
     return [first.size, second, thd];
   };
   let pq = '';
@@ -283,71 +283,173 @@
   }
 
   function koCard(t, m) {
-    const ids = [slot(t, m.a), slot(t, m.b)], ready = ids[0] && ids[1], w = koWin(m), fin = m.stage === 'F';
+    const slots = [m.a || {}, m.b || {}];
+    const ids = slots.map(s => slot(t, s));
+    const ready = Boolean(ids[0] && ids[1]);
+    const w = koWin(m), fin = m.stage === 'F', thirdMatch = m.stage === 'T';
+    const scoreValue = value => {
+      if (value == null || value === '') return '';
+      const n = Number(value);
+      return Number.isFinite(n) && n >= 0 ? String(Math.floor(n)) : '';
+    };
     const row = (s, side, i) => {
       const id = ids[i], k = side === 'a' ? 'hs' : 'as';
-      const who = id
-        ? `<div class="who">${s.seed ? `<span class="seed">${s.seed}º</span>` : ''}<span>${esc(lbl(id))}<small>${esc(team(id))}</small></span></div>`
-        : `<div class="who mut"><span>${s.l ? 'Perdedor' : 'Vencedor'} ${esc((t.ko.find(x => x.id === (s.w || s.l)) || {}).label || '')}</span></div>`;
-      const score = adm() && ready ? `<input class="n" type="number" min="0" inputmode="numeric" data-ko="${m.id}" data-side="${k}" value="${m[k] ?? ''}" aria-label="Gols de ${esc(lbl(id))}">` : `<b>${m[k] ?? ''}</b>`;
+      let who;
+      if (id) {
+        const player = P(id);
+        const seed = Number(s.seed);
+        const seedBadge = Number.isFinite(seed) && seed > 0 ? `<span class="seed">${Math.floor(seed)}º</span>` : '';
+        who = `<div class="who player">${seedBadge}<span class="player-copy"><strong>${esc(lbl(id))}</strong><small>${esc(team(id))}</small></span></div>`;
+      } else {
+        const from = s.w || s.l, source = t.ko.find(x => x.id === from);
+        const sourceName = source ? source.label : 'fase anterior';
+        who = `<div class="who pending"><span class="slot-label">${s.l ? 'Perdedor' : 'Vencedor'} de ${esc(sourceName)}</span></div>`;
+      }
+      const value = scoreValue(m[k]);
+      const score = adm() && ready
+        ? `<input class="n" type="number" min="0" inputmode="numeric" data-ko="${esc(m.id)}" data-side="${k}" value="${value}" aria-label="Gols de ${esc(lbl(id))}">`
+        : `<b class="score">${value === '' ? '–' : value}</b>`;
       return `<div class="row ${w === side ? 'win' : ''}">${who}${score}</div>`;
     };
     let pen = '';
-    if (ready && done(m) && m.hs === m.as) {
+    if (ready && done(m) && Number(m.hs) === Number(m.as)) {
       pen = adm()
-        ? `<select data-ko="${m.id}" data-side="pen" aria-label="Vencedor nos pênaltis"><option value="">Vencedor nos pênaltis</option><option value="a" ${m.pen === 'a' ? 'selected' : ''}>${esc(lbl(ids[0]))}</option><option value="b" ${m.pen === 'b' ? 'selected' : ''}>${esc(lbl(ids[1]))}</option></select>`
+        ? `<select data-ko="${esc(m.id)}" data-side="pen" aria-label="Vencedor nos pênaltis"><option value="">Vencedor nos pênaltis</option><option value="a" ${m.pen === 'a' ? 'selected' : ''}>${esc(lbl(ids[0]))}</option><option value="b" ${m.pen === 'b' ? 'selected' : ''}>${esc(lbl(ids[1]))}</option></select>`
         : m.pen ? `<small class="pen">${fin ? 'Decidida nos pênaltis' : 'Pênaltis'}: ${esc(lbl(ids[m.pen === 'a' ? 0 : 1]))}</small>` : '';
       if (adm() && fin && m.pen) pen += `<small class="pen">Decidida nos pênaltis: ${esc(lbl(ids[m.pen === 'a' ? 0 : 1]))}</small>`;
     }
-    return `<div class="bm ${fin ? 'fin' : ''}" data-m="${m.id}"><h3>${fin ? 'Grande Final' : esc(m.label)}</h3>${row(m.a, 'a', 0)}${row(m.b, 'b', 1)}${pen}</div>`;
+    const classes = ['bm', fin ? 'fin' : '', thirdMatch ? 'third' : ''].filter(Boolean).join(' ');
+    const heading = fin ? 'Grande Final' : thirdMatch ? 'Disputa de 3º lugar' : m.label;
+    return `<div class="${classes}" data-m="${esc(m.id)}" data-stage="${esc(m.stage)}"><h3>${esc(heading)}</h3>${row(slots[0], 'a', 0)}${row(slots[1], 'b', 1)}${pen}</div>`;
   }
 
-  // Conectores do diagrama: lê a posição real dos cards e liga cada jogo ao seguinte (esquerda e direita rumo à final).
+  // Desenha os conectores com as coordenadas atuais dos cards, já considerando scroll e redimensionamentos.
   function drawLinks() {
     const bk = document.querySelector('.bk'), t = T();
-    if (!bk || !t) return;
+    if (!bk || !t || !bk.isConnected) return;
     const svg = bk.querySelector('.bk-svg');
-    if (getComputedStyle(svg).display === 'none' || !bk.offsetParent) return;
+    if (!svg || getComputedStyle(svg).display === 'none') return;
     const R = bk.getBoundingClientRect();
-    const rel = r => ({ l: r.left - R.left, r: r.right - R.left, t: r.top - R.top, b: r.bottom - R.top, cx: (r.left + r.right) / 2 - R.left, cy: (r.top + r.bottom) / 2 - R.top });
-    const box = id => { const e = bk.querySelector(`.bm[data-m="${id}"]`); return e && rel(e.getBoundingClientRect()); };
-    let h = '';
+    if (!R.width || !R.height) return; // A aba ainda está oculta; o observer redesenha quando ela abrir.
+
+    const width = Math.max(bk.scrollWidth, bk.clientWidth, Math.ceil(R.width));
+    const height = Math.max(bk.scrollHeight, bk.clientHeight, Math.ceil(R.height));
+    const rel = r => ({
+      l: r.left - R.left, r: r.right - R.left,
+      t: r.top - R.top, b: r.bottom - R.top,
+      cx: (r.left + r.right) / 2 - R.left,
+      cy: (r.top + r.bottom) / 2 - R.top
+    });
+    const cards = new Map(Array.from(bk.querySelectorAll('.bm[data-m]'), e => [e.dataset.m, e]));
+    const box = id => { const e = cards.get(id); return e ? rel(e.getBoundingClientRect()) : null; };
+    let paths = '';
+
     t.ko.forEach(m => ['a', 'b'].forEach(k => {
-      const s = m[k], from = s.w || s.l; if (!from) return;
-      const a = box(from), b = box(m.id); if (!a || !b) return;
-      const right = a.cx < b.cx, x1 = right ? a.r : a.l, x2 = right ? b.l : b.r, xm = (x1 + x2) / 2;
-      h += `<path class="${s.l ? 'l' : winner(t, t.ko.find(x => x.id === from)) ? 'on' : ''}" d="M${x1} ${a.cy}H${xm}V${b.cy}H${x2}"/>`;
+      const s = m[k] || {}, from = s.w || s.l;
+      if (!from) return;
+      const a = box(from), b = box(m.id);
+      if (!a || !b) return;
+      const toRight = a.cx < b.cx;
+      const x1 = toRight ? a.r : a.l;
+      const x2 = toRight ? b.l : b.r;
+      const direction = toRight ? 1 : -1;
+      const sourceMatch = t.ko.find(x => x.id === from);
+      const active = s.w ? Boolean(winner(t, sourceMatch)) : false;
+
+      // A rota dos perdedores contorna a final pelo corredor inferior, sem cruzar o card central.
+      if (s.l) {
+        const lane = x1 + direction * 18;
+        paths += `<path class="l" d="M${x1} ${a.cy}H${lane}V${b.cy}H${x2}"/>`;
+      } else {
+        const mid = (x1 + x2) / 2;
+        paths += `<path class="${active ? 'on' : ''}" d="M${x1} ${a.cy}H${mid}V${b.cy}H${x2}"/>`;
+      }
     }));
+
+    // Compatibilidade com eventuais BYEs de edições antigas.
     bk.querySelectorAll('.bye').forEach(c => {
       const b = box(c.dataset.to); if (!b) return;
       const a = rel(c.getBoundingClientRect());
-      h += `<path class="on" d="M${b.cx} ${a.b}V${b.t}"/>`;
+      paths += `<path class="on" d="M${b.cx} ${a.b}V${b.t}"/>`;
     });
-    svg.setAttribute('width', bk.scrollWidth); svg.setAttribute('height', bk.scrollHeight);
-    svg.innerHTML = h;
+
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    svg.setAttribute('width', width);
+    svg.setAttribute('height', height);
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.innerHTML = paths;
   }
-  let ro = null;
-  window.addEventListener('resize', () => requestAnimationFrame(drawLinks));
+
+  let ro = null, linkFrame = 0;
+  const scheduleLinks = () => {
+    if (linkFrame) cancelAnimationFrame(linkFrame);
+    linkFrame = requestAnimationFrame(() => { linkFrame = 0; drawLinks(); });
+  };
+  function watchBracket(bk) {
+    if (ro) ro.disconnect();
+    ro = null;
+    if (!bk || !window.ResizeObserver) { scheduleLinks(); return; }
+    ro = new ResizeObserver(scheduleLinks);
+    [bk, bk.closest('.bk-scroll'), $('#ko'), $('#gBody'), ...bk.querySelectorAll('.bm, .champion-plaque, .third-wrap')]
+      .filter(Boolean)
+      .forEach(node => ro.observe(node));
+    scheduleLinks();
+  }
+  window.addEventListener('resize', scheduleLinks);
+  document.addEventListener('transitionend', e => {
+    if (e.target && (e.target.id === 'gBody' || e.target.id === 'gaveta')) scheduleLinks();
+  });
 
   function renderKO() {
     const el = $('#ko'), t = T();
-    if (!t) { el.innerHTML = ''; return; }
-    if (phase(t) === 'draw') { el.innerHTML = '<h2>Mata-mata</h2><p class="mut">O chaveamento aparece depois da fase de grupos.</p>'; return; }
+    if (!t) { el.innerHTML = ''; watchBracket(null); return; }
+    if (phase(t) === 'draw') {
+      el.innerHTML = '<h2>Mata-mata</h2><p class="mut">O chaveamento aparece depois da fase de grupos.</p>';
+      watchBracket(null); return;
+    }
     const ctl = adm() ? `<div class="acts">${[4, 8].map(n => `<button class="btn alt" data-gen="${n}" ${t.players.length < n ? 'disabled' : ''}>${t.ko.length ? 'Mudar para' : 'Gerar'} Top ${n}</button>`).join('')}</div>` : '';
-    if (!t.ko.length) el.innerHTML = '<h2>Mata-mata</h2><p class="mut">Definido ao fim da fase de grupos: Top 4 (semifinais) ou Top 8 (quartas, semifinais e final), sempre com disputa de 3º lugar.</p>' + ctl;
-    else {
-      // Espelhado: lado esquerdo e direito convergem para a Grande Final no centro.
-      const n = t.koSize, cw = t.champion;
-      const order = n === 8 ? [['Q1', 'Q2'], ['S1'], ['F', 'T3'], ['S2'], ['Q3', 'Q4']] : n === 6 ? [['QB'], ['S1'], ['F', 'T3'], ['S2'], ['QA']] : [['S1'], ['F', 'T3'], ['S2']];
-      const col = ids => {
-        const ms = ids.map(id => t.ko.find(x => x.id === id)).filter(Boolean); if (!ms.length) return '';
-        return `<div class="bcol st-${ms[0].stage}">${ms.map(m => `<div class="bn">${koCard(t, m)}${m.stage === 'F' && cw ? `<div class="under">${Store.avatar(P(cw), { size: 'md', crown: true })}<b>${esc(lbl(cw))}</b><small>${esc(team(cw))}</small></div>` : ''}</div>`).join('')}</div>`;
+    if (!t.ko.length) {
+      el.innerHTML = '<h2>Mata-mata</h2><p class="mut">Definido ao fim da fase de grupos: Top 4 (semifinais) ou Top 8 (quartas, semifinais e final), sempre com disputa de 3º lugar.</p>' + ctl;
+      watchBracket(null);
+    } else {
+      const size = Number(t.koSize) || 4, championId = t.champion;
+      const match = id => t.ko.find(x => x.id === id);
+      const roundCol = (ids, side) => {
+        const ms = ids.map(match).filter(Boolean);
+        if (!ms.length) return '';
+        const stage = ms[0].stage;
+        return `<div class="bcol st-${esc(stage)} ${side}" data-round="${esc(stage)}">${ms.map(m => `<div class="bn">${koCard(t, m)}</div>`).join('')}</div>`;
       };
-      el.innerHTML = `<h2>Mata-mata</h2><div class="bk-scroll"><div class="bk k${t.koSize}${cw ? ' has-champ' : ''}"><svg class="bk-svg" aria-hidden="true"></svg>${order.map(col).join('')}</div></div>` + ctl;
-      const bk = el.querySelector('.bk');
-      if (window.ResizeObserver) { ro = ro || new ResizeObserver(() => requestAnimationFrame(drawLinks)); ro.disconnect(); ro.observe(bk); }
-      requestAnimationFrame(drawLinks);
-      if (document.fonts && document.fonts.ready) document.fonts.ready.then(drawLinks);
+      const finalMatch = match('F'), thirdMatch = match('T3');
+      const finalBlock = finalMatch ? `<div class="bcol st-F center-col" data-round="F">
+        <div class="final-wrap"><div class="bn">${koCard(t, finalMatch)}</div>
+          ${championId ? `<div class="champion-plaque"><span class="plaque-k">🏆 CAMPEÃO DA BAGRES LEAGUE</span><div class="plaque-main">${Store.avatar(P(championId), { size: 'md', crown: true })}<span><b>${esc(lbl(championId))}</b><small>${esc(team(championId))}</small></span></div></div>` : ''}
+        </div>
+        ${thirdMatch ? `<section class="third-wrap" aria-label="Disputa pelo terceiro lugar"><div class="third-cap"><span>DISPUTA PELO PÓDIO</span><b>🥉 3º lugar</b></div><div class="bn">${koCard(t, thirdMatch)}</div></section>` : ''}
+      </div>` : '';
+
+      let columns;
+      if (size === 8 || size === 6) {
+        const leftQualifiers = size === 8 ? ['Q1', 'Q2'] : ['QB'];
+        const rightQualifiers = size === 8 ? ['Q3', 'Q4'] : ['QA'];
+        columns = [
+          roundCol(leftQualifiers, 'left-side qualifier-col'),
+          roundCol(['S1'], 'left-side semi-col'),
+          finalBlock,
+          roundCol(['S2'], 'right-side semi-col'),
+          roundCol(rightQualifiers, 'right-side qualifier-col')
+        ].join('');
+      } else {
+        columns = [
+          roundCol(['S1'], 'left-side semi-col'),
+          finalBlock,
+          roundCol(['S2'], 'right-side semi-col')
+        ].join('');
+      }
+
+      el.innerHTML = `<h2>Mata-mata</h2><div class="bk-scroll"><div class="bk k${size}${championId ? ' has-champ' : ''}"><svg class="bk-svg" aria-hidden="true"></svg>${columns}</div></div>${ctl}`;
+      watchBracket(el.querySelector('.bk'));
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(scheduleLinks);
     }
     el.querySelectorAll('[data-gen]').forEach(b => b.onclick = () => {
       const n = +b.dataset.gen, pend = t.matches.filter(m => !done(m)).length;
@@ -363,7 +465,7 @@
     if (!ctab) { const s = Store.getUi('ctab'); ctab = ok.includes(s) ? s : 'grupos'; }
     ok.forEach(k => { const e = $(k === 'grupos' ? '#duo' : '#ko'); if (e) e.hidden = !t || k !== ctab; });
     document.querySelectorAll('#subtabs [data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === ctab));
-    if (ctab === 'ko') requestAnimationFrame(drawLinks);
+    if (ctab === 'ko') scheduleLinks();
   }
 
   // Cabeçalho da gaveta: nome do campeonato em andamento e status; clicar expande/recolhe.
@@ -394,14 +496,31 @@
 
   function renderProfiles() {
     const el = $('#perfis'), t = T();
-    el.innerHTML = `<div class="ph"><h2>Perfis</h2><button class="x" id="perfX" type="button" aria-label="Fechar perfis">×</button></div>${adm() ? '<div class="form"><input id="pName" placeholder="Novo jogador" aria-label="Nome"><input id="pNick" placeholder="Apelido" aria-label="Apelido"><input id="pFile" type="file" accept="image/*" aria-label="Foto (opcional)"><button class="btn alt" id="pAdd" type="button">Cadastrar</button></div>' : ''}
-      <input id="pQ" type="search" placeholder="Buscar jogador" aria-label="Buscar jogador" value="${esc(pq)}">
-      <div class="profiles">${S().players.map(p => ({ p, c: places(p.id) })).sort((x, y) => y.c[0] - x.c[0] || y.c[1] - x.c[1] || y.c[2] - x.c[2]).map(({ p, c }) => {
-        const s = t ? live(t, p.id) : { g: 0, j: 0 };
-        return `<article class="prof pc${c[0] ? ' champ' : ''}" data-n="${esc(lbl(p.id).toLowerCase())}"><div class="who">${Store.avatar(p, { size: 'lg', crown: c[0] > 0 })}<h3>${esc(p.name)}</h3><p class="mut">${esc(p.nick || '')}</p></div><dl class="pod">${['Campeão', 'Vice', '3º lugar'].map((n, i) => `<div><i class="star s${i + 1}" aria-hidden="true">${i + 1}</i><dt>${n}</dt><dd>${c[i]}</dd></div>`).join('')}</dl><dl class="st">${[['⚽', 'Jogos', p.games + s.j], ['🥅', 'Gols', p.goals + s.g], ['🏆', 'Títulos', c[0]]].map(x => `<div><dt>${x[0]} ${x[1]}</dt><dd>${x[2]}</dd></div>`).join('')}</dl>${adm() ? `<div class="pa"><button class="link" data-edit="${p.id}">Editar</button><button class="link" data-foto="${p.id}">Foto</button><button class="link" data-url="${p.id}">Foto (URL)</button>${p.foto ? `<button class="link" data-nofoto="${p.id}">Sem foto</button>` : ''}<button class="link" data-del="${p.id}">Excluir</button><input type="file" accept="image/*" hidden data-file="${p.id}"></div>` : ''}</article>`;
-      }).join('') || '<p class="mut">Nenhum jogador cadastrado.</p>'}</div>`;
-    const filter = () => el.querySelectorAll('.pc').forEach(c => { c.hidden = !c.dataset.n.includes(pq.trim().toLowerCase()); });
-    $('#pQ').oninput = e => { pq = e.target.value; filter(); }; filter();
+    const count = value => {
+      const n = Number(value);
+      return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+    };
+    const number = value => count(value).toLocaleString('pt-BR');
+
+    el.innerHTML = `<div class="ph"><div><span class="ph-kicker">BAGRES LEAGUE</span><h2>Perfis dos jogadores</h2></div><button class="x" id="perfX" type="button" aria-label="Fechar perfis">×</button></div>${adm() ? '<div class="form profile-form"><input id="pName" placeholder="Nome do jogador" aria-label="Nome"><input id="pNick" placeholder="Apelido" aria-label="Apelido"><input id="pFile" type="file" accept="image/*" aria-label="Foto (opcional)"><button class="btn alt" id="pAdd" type="button">Cadastrar jogador</button></div>' : ''}
+      <input id="pQ" type="search" placeholder="⌕  Buscar jogador" aria-label="Buscar jogador" value="${esc(pq)}">
+      <div class="profiles">${S().players.map(p => ({ p, podium: places(p.id) })).sort((x, y) => count(y.podium[0]) - count(x.podium[0]) || count(y.podium[1]) - count(x.podium[1]) || count(y.podium[2]) - count(x.podium[2]) || String(x.p.name).localeCompare(String(y.p.name))).map(({ p, podium: c }) => {
+        const current = t ? live(t, p.id) : { g: 0, j: 0 };
+        const games = count(p.games) + count(current.j);
+        const goals = count(p.goals) + count(current.g);
+        const titles = count(c[0]);
+        return `<article class="prof pc${titles ? ' champ' : ''}" data-n="${esc(lbl(p.id).toLowerCase())}">
+          <div class="who"><span class="pc-ribbon">${titles ? '🏆 CAMPEÃO' : 'JOGADOR'}</span>${Store.avatar(p, { size: 'lg', crown: titles > 0 })}<h3>${esc(p.name || 'Jogador')}</h3><p class="pc-nick">${esc(p.nick || 'Sem apelido')}</p></div>
+          <dl class="pod" aria-label="Histórico no pódio">${[['Campeão', c[0], 's1'], ['Vice', c[1], 's2'], ['3º lugar', c[2], 's3']].map(([label, value, cls], i) => `<div class="pod-row"><i class="star ${cls}" aria-hidden="true">${i + 1}</i><dt>${label}</dt><dd>${number(value)}</dd></div>`).join('')}</dl>
+          <dl class="st" aria-label="Estatísticas do jogador">${[['⚽', 'Jogos', games], ['🥅', 'Gols', goals], ['🏆', 'Títulos', titles]].map(([icon, label, value], i) => `<div class="metric m${i + 1}"><dt><span aria-hidden="true">${icon}</span>${label}</dt><dd>${number(value)}</dd></div>`).join('')}</dl>
+          ${adm() ? `<div class="pa" aria-label="Ações do administrador"><button class="link" type="button" data-edit="${esc(p.id)}">Editar</button><button class="link" type="button" data-foto="${esc(p.id)}">Foto</button><button class="link" type="button" data-url="${esc(p.id)}">Foto (URL)</button><button class="link" type="button" data-nofoto="${esc(p.id)}" ${p.foto ? '' : 'disabled'}>Sem foto</button><button class="link danger" type="button" data-del="${esc(p.id)}">Excluir</button><input type="file" accept="image/*" hidden data-file="${esc(p.id)}"></div>` : ''}
+        </article>`;
+      }).join('') || '<p class="mut empty-profiles">Nenhum jogador cadastrado.</p>'}</div>`;
+
+    const filter = () => el.querySelectorAll('.pc').forEach(card => { card.hidden = !card.dataset.n.includes(pq.trim().toLowerCase()); });
+    $('#pQ').oninput = e => { pq = e.target.value; filter(); };
+    filter();
+
     const add = $('#pAdd');
     if (add) add.onclick = async () => {
       const n = $('#pName').value.trim(), f = $('#pFile').files[0]; if (!n) return;
@@ -420,7 +539,7 @@
       if (u === null) return;
       p.foto = u.trim(); Store.save(); render();
     });
-    el.querySelectorAll('[data-nofoto]').forEach(b => b.onclick = () => { P(b.dataset.nofoto).foto = ''; Store.save(); render(); });
+    el.querySelectorAll('[data-nofoto]').forEach(b => b.onclick = () => { if (!b.disabled) { P(b.dataset.nofoto).foto = ''; Store.save(); render(); } });
     el.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
       const p = P(b.dataset.del);
       if (t && t.players.includes(p.id)) { alert('Esse jogador está no campeonato atual. Reinicie ou arquive o campeonato antes de excluir.'); return; }
@@ -633,7 +752,7 @@
     setSide(h === '#perfis');
     syncMenuMarks();
     if (isR) renderResenha();
-    else if (changed) requestAnimationFrame(drawLinks);
+    else if (changed) scheduleLinks();
     if (scroll && changed) window.scrollTo(0, 0);
   }
   window.addEventListener('hashchange', () => syncView(true));
@@ -678,7 +797,7 @@
   $('#gHead').onclick = () => {
     if (!T()) return;
     Store.setUi('open', !Store.getUi('open')); renderHead();
-    setTimeout(drawLinks, 480);
+    setTimeout(scheduleLinks, 480);
   };
 
   Store.init().then(() => Store.mount(render));

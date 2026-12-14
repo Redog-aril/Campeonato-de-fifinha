@@ -2,8 +2,8 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const Store = (() => {
-  const LS = 'fifa26-estado', SS = 'fifa26-admin';
-  const blank = () => ({ updatedAt: 0, players: [], tournament: null, hall: [] });
+  const LS = 'fifa26-estado', SS = 'fifa26-admin', UIK = 'fifa26-ui';
+  const blank = () => ({ updatedAt: 0, players: [], tournament: null, hall: [], ui: {} });
   const api = { state: blank(), draft: false };
   api.uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36);
   api.isAdmin = () => { try { return sessionStorage.getItem(SS) === '1'; } catch (e) { return false; } };
@@ -18,6 +18,39 @@ const Store = (() => {
     try { local = JSON.parse(localStorage.getItem(LS)); } catch (e) {}
     api.draft = !!(local && local.updatedAt > (remote.updatedAt || 0));
     api.state = api.draft ? { ...blank(), ...local } : remote;
+    // Estado de gaveta aberta/fechada: preferência do visitante, não conta como alteração publicável.
+    try { api.state.ui = { ...(api.state.ui || {}), ...(JSON.parse(localStorage.getItem(UIK)) || {}) }; } catch (e) {}
+  };
+
+  api.getUi = k => (api.state.ui || {})[k];
+  api.setUi = (k, v) => {
+    api.state.ui = { ...(api.state.ui || {}), [k]: v };
+    try { localStorage.setItem(UIK, JSON.stringify({ ...(JSON.parse(localStorage.getItem(UIK)) || {}), [k]: v })); } catch (e) {}
+  };
+
+  // Redimensiona/recorta a foto (quadrada) e devolve base64 JPEG leve para guardar no perfil/JSON.
+  api.imgToData = (file, size = 192) => new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onerror = rej;
+    fr.onload = () => {
+      const im = new Image(); im.onerror = rej;
+      im.onload = () => {
+        const c = document.createElement('canvas'); c.width = c.height = size;
+        const m = Math.min(im.width, im.height);
+        c.getContext('2d').drawImage(im, (im.width - m) / 2, (im.height - m) / 2, m, m, 0, 0, size, size);
+        res(c.toDataURL('image/jpeg', .72));
+      };
+      im.src = fr.result;
+    };
+    fr.readAsDataURL(file);
+  });
+
+  api.initials = n => String(n || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+
+  // Avatar com foto (ou iniciais) e, se crown=true, a coroa animada subindo e descendo.
+  api.avatar = (p, o = {}) => {
+    const foto = (p && p.foto) || o.foto || '', name = p ? p.name : (o.name || '');
+    return `<span class="av ${o.size || ''}${o.crown ? ' crowned' : ''}"><span class="avi"><span>${esc(api.initials(name))}</span>${foto ? `<img src="${esc(foto)}" alt="" loading="lazy" onerror="this.remove()">` : ''}</span>${o.crown ? '<img class="crown" src="assets/coroa-campeao.png" alt="">' : ''}</span>`;
   };
 
   api.save = () => {
@@ -28,7 +61,8 @@ const Store = (() => {
   };
 
   api.exportJson = () => {
-    const blob = new Blob([JSON.stringify(api.state, null, 2)], { type: 'application/json' });
+    const out = { ...api.state, ui: { ...(api.state.ui || {}), open: false } };
+    const blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = 'estado-campeonato.json';
     document.body.append(a); a.click(); a.remove();

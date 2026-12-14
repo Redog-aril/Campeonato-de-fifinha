@@ -5,12 +5,22 @@
 <link rel="stylesheet" href="css/styles.css"></head>
 <body>
 <header class="top"><div class="in"><a class="brand" href="index.html">Copa FIFA 26</a><nav><a href="index.html" class="on">Campeonato</a><a href="hall-dos-campeoes.html">Hall dos Campeões</a></nav><button class="btn ghost admin-only" id="exportBtn">Exportar JSON Atualizado</button><button class="btn ghost" id="adminBtn">Acesso Admin</button></div></header><p id="draftNote" class="note admin-only" hidden>Há alterações locais ainda não publicadas. Use "Exportar JSON Atualizado" e suba o arquivo em data/ no repositório.</p>
+<div class="layout">
 <main>
+<section class="gaveta" id="gaveta">
+<button class="g-head" id="gHead" type="button" aria-expanded="false" aria-controls="gBody"><span class="g-txt"><strong id="gTitle">Campeonato</strong><span class="g-status" id="gStatus"></span></span><i class="chev" aria-hidden="true"></i></button>
+<div class="g-body" id="gBody"><div class="g-in"><div class="g-grid">
 <section class="card" id="camp"></section>
 <section class="card" id="tabela"></section>
 <section class="card" id="jogos"></section>
 <section class="card" id="ko"></section>
-<section class="card" id="perfis"></section>
+</div></div></div>
+</section>
 </main>
+<aside class="side" id="perfAside" aria-label="Perfis de jogadores"><section id="perfis"></section></aside>
+</div>
+<button class="fab" id="perfOpen" type="button" aria-controls="perfAside" aria-expanded="false">Perfis</button>
+<div class="scrim" id="scrim" hidden></div>
+<div class="champfx" id="champFx" hidden></div>
 <script src="js/config.js"></script><script src="js/storage.js"></script><script src="js/roulette.js"></script><script src="js/tournament.js"></script>
 </body></html>

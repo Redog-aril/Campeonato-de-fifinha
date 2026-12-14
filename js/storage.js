@@ -4,14 +4,37 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const Store = (() => {
   const LS = 'fifa26-estado', SS = 'fifa26-admin', UIK = 'fifa26-ui', LK = 'fifa26-';
   const CFG = () => window.CONFIG || {};
-  const blank = () => ({ updatedAt: 0, players: [], tournament: null, hall: [], ui: { open: false } });
-  const api = { state: blank(), draft: false };
-  api.uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36);
-  api.isAdmin = () => { try { return sessionStorage.getItem(SS) === '1'; } catch (e) { return false; } };
-
   const arr = v => Array.isArray(v) ? v : [];
   const obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
   const str = v => v == null ? '' : String(v);
+
+  /* ---------- Presets da roleta (Clubes e Seleções) ---------- */
+  const PRESETS = {
+    clubes: { label: 'Clubes', noun: 'clube', items: ['Real Madrid', 'PSG', 'Liverpool', 'Roma', 'Atlético de Madrid', 'Barcelona', 'Manchester City', 'Manchester United', 'Bayern de Munique', 'Arsenal', 'Chelsea', 'Real Betis', 'Inter de Milão'] },
+    selecoes: { label: 'Seleções', noun: 'seleção', items: ['Brasil', 'Itália', 'França', 'Argentina', 'Inglaterra', 'Alemanha', 'Espanha', 'Portugal'] }
+  };
+  // Texto curto para caber na fatia da roleta (o nome completo continua sendo o que vale no sorteio).
+  const SHORT = { 'Manchester City': 'Man. City', 'Manchester United': 'Man. United', 'Bayern de Munique': 'Bayern', 'Paris Saint-Germain': 'PSG', 'Atlético de Madrid': 'Atlético', 'Inter de Milão': 'Inter', 'Bayer Leverkusen': 'Leverkusen', 'FC Barcelona': 'Barcelona' };
+  const keyOf = s => str(s).trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+  // Tira espaços sobrando e nomes repetidos (ignora maiúsculas e acentos), mantendo a primeira ocorrência.
+  const dedupe = list => {
+    const seen = new Set(), out = [];
+    arr(list).forEach(x => { const n = str(x).trim().replace(/\s+/g, ' '), k = keyOf(n); if (n && !seen.has(k)) { seen.add(k); out.push(n); } });
+    return out;
+  };
+  const defRoulette = () => ({ preset: 'clubes', lists: { clubes: PRESETS.clubes.items.slice(), selecoes: PRESETS.selecoes.items.slice() } });
+  const normRoulette = raw => {
+    const r = obj(raw), l = obj(r.lists), d = defRoulette();
+    return { preset: r.preset === 'selecoes' ? 'selecoes' : 'clubes', lists: { clubes: Array.isArray(l.clubes) ? dedupe(l.clubes) : d.lists.clubes, selecoes: Array.isArray(l.selecoes) ? dedupe(l.selecoes) : d.lists.selecoes } };
+  };
+
+  const blank = () => ({ updatedAt: 0, players: [], tournament: null, pastTournaments: [], roulette: defRoulette(), hall: [], ui: { open: false } });
+  const api = { state: blank(), draft: false, PRESETS, SHORT, dedupe, defRoulette, normRoulette };
+  api.uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36);
+  api.isAdmin = () => { try { return sessionStorage.getItem(SS) === '1'; } catch (e) { return false; } };
+  api.toTeams = list => dedupe(list).map(n => ({ name: n, short: SHORT[n] || n }));
+  // Todos os nomes de times/seleções conhecidos (para sugestões de digitação).
+  api.allTeamNames = () => dedupe([].concat(api.state.roulette.lists.clubes, api.state.roulette.lists.selecoes, PRESETS.clubes.items, PRESETS.selecoes.items, arr(CFG().TEAMS).map(t => t && t.name)));
 
   // Deixa qualquer JSON (antigo, incompleto ou com campos null) num formato seguro para as telas.
   api.normalize = raw => {
@@ -20,6 +43,18 @@ const Store = (() => {
     out.players = arr(s.players).filter(p => p && p.id != null).map(p => ({ ...p, name: str(p.name), nick: str(p.nick), foto: str(p.foto), goals: Number(p.goals) || 0, games: Number(p.games) || 0 }));
     out.hall = arr(s.hall).filter(h => h && typeof h === 'object').map((h, i) => ({ ...h, id: h.id != null ? h.id : 'hall-' + i, team: str(h.team), edition: str(h.edition), player: str(h.player) }));
     out.ui = { ...blank().ui, ...obj(s.ui) };
+    out.roulette = normRoulette(s.roulette);
+    out.pastTournaments = arr(s.pastTournaments).filter(p => p && typeof p === 'object' && !Array.isArray(p)).map((p, i) => ({
+      ...p,
+      id: p.id != null ? p.id : 'past-' + i,
+      name: str(p.name) || 'Campeonato',
+      year: Number(p.year) || null,
+      archivedAt: Number(p.archivedAt) || 0,
+      champion: str(p.champion), championId: p.championId != null ? p.championId : null, championTeam: str(p.championTeam),
+      double: !!p.double, koSize: Number(p.koSize) || 0, played: Number(p.played) || 0, total: Number(p.total) || 0,
+      table: arr(p.table).filter(r => r && typeof r === 'object').map(r => ({ ...r, name: str(r.name), team: str(r.team) })),
+      ko: arr(p.ko).filter(m => m && typeof m === 'object').map(m => ({ ...m, label: str(m.label), a: str(m.a), b: str(m.b), ta: str(m.ta), tb: str(m.tb), hs: m.hs ?? null, as: m.as ?? null, pen: m.pen ? str(m.pen) : null }))
+    }));
     const t = s.tournament;
     if (t && typeof t === 'object' && !Array.isArray(t)) {
       const slotOk = x => x && typeof x === 'object';
@@ -31,6 +66,8 @@ const Store = (() => {
         double: !!t.double,
         players: arr(t.players),
         draws: obj(t.draws),
+        teamList: dedupe(t.teamList),
+        preset: t.preset === 'selecoes' ? 'selecoes' : t.preset === 'clubes' ? 'clubes' : '',
         matches: arr(t.matches).filter(m => m && m.a != null && m.b != null).map(m => ({ ...m, hs: m.hs ?? null, as: m.as ?? null })),
         ko: arr(t.ko).filter(ok).map(m => ({ ...m, hs: m.hs ?? null, as: m.as ?? null, pen: m.pen ?? null })),
         koSize: Number(t.koSize) || 0,
@@ -57,7 +94,7 @@ const Store = (() => {
     try { local = JSON.parse(localStorage.getItem(LS)); } catch (e) {}
     api.draft = !!(local && typeof local === 'object' && Number(local.updatedAt) > (remote.updatedAt || 0));
     api.state = api.draft ? api.normalize(local) : remote;
-    // Estado de gaveta aberta/fechada: preferência do visitante, não conta como alteração publicável.
+    // Estado de gaveta aberta/fechada e sub-aba: preferência do visitante, não conta como alteração publicável.
     try { api.state.ui = { ...api.state.ui, ...obj(JSON.parse(localStorage.getItem(UIK))) }; } catch (e) {}
   };
 
@@ -92,42 +129,81 @@ const Store = (() => {
     return `<span class="av ${o.size || ''}${o.crown ? ' crowned' : ''}"><span class="avi"><span>${esc(api.initials(name))}</span>${foto ? `<img src="${esc(foto)}" alt="" loading="lazy" onerror="this.remove()">` : ''}</span>${o.crown ? '<img class="crown" src="assets/coroa-campeao.png" alt="">' : ''}</span>`;
   };
 
+  // Aviso de "alterações locais não publicadas": fica no rodapé do menu, com um ponto no botão ☰.
+  api.paintDraft = () => {
+    const on = api.isAdmin() && api.draft;
+    const n = $('#draftNote'); if (n) n.hidden = !on;
+    const b = $('#menuBtn'); if (b) b.classList.toggle('dot', on);
+  };
+
   api.save = () => {
     api.state.updatedAt = Date.now();
     api.draft = true;
     try { localStorage.setItem(LS, JSON.stringify(api.state)); } catch (e) {}
-    const n = $('#draftNote'); if (n) n.hidden = false;
+    api.paintDraft();
   };
 
   api.exportJson = () => {
-    const out = { ...api.state, ui: { ...obj(api.state.ui), open: false } };
+    const out = { ...api.state, ui: { open: false } };
     const blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = 'estado-campeonato.json';
     document.body.append(a); a.click(); a.remove();
   };
 
-  // Liga o botão "Acesso Admin" e o modal de PIN. onAuth roda a cada login/logout.
+  // Fundo escuro único para menu e painel de perfis: aparece se qualquer um dos dois estiver aberto.
+  api.syncScrim = () => {
+    const any = !!document.querySelector('.menu.open, .side.open');
+    const s = $('#scrim'); if (s) s.hidden = !any;
+    document.body.classList.toggle('noscroll', any);
+  };
+
+  api.setMenu = open => {
+    const m = $('#menu'), b = $('#menuBtn'); if (!m || !b) return;
+    const was = m.classList.contains('open');
+    m.classList.toggle('open', open);
+    b.setAttribute('aria-expanded', open);
+    api.syncScrim();
+    if (open) { const x = m.querySelector('.x'); if (x) x.focus(); }
+    else if (was && m.contains(document.activeElement)) b.focus();
+  };
+
+  // Liga o menu lateral ☰, o botão de Admin (no rodapé do menu) e o modal de PIN. onAuth roda a cada login/logout.
   api.mount = onAuth => {
     const dlg = document.createElement('dialog');
     dlg.innerHTML = '<form class="login"><h3>Acesso Admin</h3><label>PIN<input type="password" id="pin" autocomplete="off"></label><p class="err" id="pinErr"></p><div class="acts"><button type="submit" class="btn">Entrar</button><button type="button" class="btn alt" id="pinX">Cancelar</button></div></form>';
     document.body.append(dlg);
-    // Páginas sem o link "Resenha" no menu (ex.: Hall dos Campeões) ganham o atalho para index.html#resenha.
-    const nav = document.querySelector('header nav');
-    if (nav && CFG().RESENHA_ATIVA !== false && !nav.querySelector('[data-view="resenha"]')) {
-      const a = document.createElement('a'); a.href = 'index.html#resenha'; a.textContent = 'Resenha';
-      nav.insertBefore(a, nav.querySelector('a[href*="hall"]'));
+
+    const menu = $('#menu'), burger = $('#menuBtn');
+    if (burger) burger.onclick = () => api.setMenu(!(menu && menu.classList.contains('open')));
+    if (menu) {
+      menu.addEventListener('click', e => { if (e.target.closest('a') || e.target.closest('.x')) api.setMenu(false); });
+      // Mantém o Tab dentro do menu enquanto ele está aberto.
+      menu.addEventListener('keydown', e => {
+        if (e.key !== 'Tab' || !menu.classList.contains('open')) return;
+        const f = [...menu.querySelectorAll('a[href],button:not([disabled])')].filter(x => x.offsetParent !== null);
+        if (!f.length) return;
+        const a = f[0], z = f[f.length - 1];
+        if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); }
+        else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
+      });
+      const hallLink = menu.querySelector('[data-page="hall"]');
+      if (hallLink && document.body.classList.contains('hall')) { hallLink.classList.add('on'); hallLink.setAttribute('aria-current', 'page'); }
+      const nr = $('#navRes'); if (nr) nr.hidden = CFG().RESENHA_ATIVA === false;
     }
+    const sc = $('#scrim'); if (sc) sc.addEventListener('click', () => api.setMenu(false));
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') api.setMenu(false); });
+
     const paint = () => {
       const on = api.isAdmin();
       document.body.classList.toggle('is-admin', on);
-      $('#adminBtn').textContent = on ? 'Sair do Admin' : 'Acesso Admin';
-      const n = $('#draftNote'); if (n) n.hidden = !(on && api.draft);
+      const ab = $('#adminBtn'); if (ab) ab.textContent = on ? 'Sair do Admin' : 'Acesso Admin';
+      api.paintDraft();
       onAuth && onAuth();
     };
     $('#adminBtn').onclick = () => {
       if (api.isAdmin()) { sessionStorage.removeItem(SS); paint(); }
-      else { $('#pin').value = ''; $('#pinErr').textContent = ''; dlg.showModal(); $('#pin').focus(); }
+      else { api.setMenu(false); $('#pin').value = ''; $('#pinErr').textContent = ''; dlg.showModal(); $('#pin').focus(); }
     };
     dlg.querySelector('form').onsubmit = e => {
       e.preventDefault();

@@ -17,7 +17,7 @@
       <label>Nome, se for outro<input id="hN"></label>
       <label>Edição<input id="hE" required placeholder="Ex.: Copa de Verão"></label>
       <label>Ano<input id="hY" type="number" value="${new Date().getFullYear()}"></label>
-      <label>Time campeão<input id="hT" list="teamsDl"></label><datalist id="teamsDl">${CONFIG.TEAMS.map(t => `<option value="${esc(t.name)}">`).join('')}</datalist>
+      <label>Time campeão<input id="hT" list="teamsDl"></label><datalist id="teamsDl">${Store.allTeamNames().map(n => `<option value="${esc(n)}">`).join('')}</datalist>
       <label>Observação<input id="hO"></label>
       <label>Foto (arquivo, opcional)<input id="hF" type="file" accept="image/*"></label>
       <label>Foto (URL, opcional)<input id="hU" placeholder="https://..."></label>

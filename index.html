@@ -3,29 +3,58 @@
 <title>Copa FIFA 26 entre amigos</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
 <!-- ?v= força o GitHub Pages/navegador a baixar a versão nova. Troque o número ao publicar mudanças. -->
-<link rel="stylesheet" href="css/styles.css?v=20261214"></head>
+<link rel="stylesheet" href="css/styles.css?v=20261214b"></head>
 <body>
-<header class="top"><div class="in"><a class="brand" href="index.html">Copa FIFA 26</a><nav aria-label="Seções"><a href="#campeonato" id="navCamp" data-view="campeonato" class="on" aria-current="page">Campeonato</a><a href="#resenha" id="navRes" data-view="resenha">Resenha</a><a href="hall-dos-campeoes.html">Hall dos Campeões</a></nav><button class="btn ghost admin-only" id="exportBtn">Exportar JSON Atualizado</button><button class="btn ghost" id="adminBtn">Acesso Admin</button></div></header><p id="draftNote" class="note admin-only" hidden>Há alterações locais ainda não publicadas. Use "Exportar JSON Atualizado" e suba o arquivo em data/ no repositório.</p>
+<header class="top"><div class="in">
+<button class="burger" id="menuBtn" type="button" aria-label="Abrir menu" aria-expanded="false" aria-controls="menu"><span></span><span></span><span></span></button>
+<a class="brand" href="index.html">Copa FIFA 26</a>
+</div></header>
+
+<!-- Menu lateral único (☰): navegação, perfis e, na base, a área de Admin -->
+<aside class="menu" id="menu" aria-label="Menu principal">
+<div class="mh"><strong>Menu</strong><button class="x" type="button" aria-label="Fechar menu">×</button></div>
+<nav class="mn" aria-label="Seções">
+<a href="index.html#campeonato" data-view="campeonato" class="on" aria-current="page">Campeonato</a>
+<a href="index.html#resenha" id="navRes" data-view="resenha">Resenha</a>
+<a href="hall-dos-campeoes.html" data-page="hall">Hall dos Campeões</a>
+<a href="index.html#perfis" data-view="perfis">Perfis</a>
+</nav>
+<div class="mf">
+<p id="draftNote" class="note admin-only" hidden>Há alterações locais ainda não publicadas. Use "Exportar JSON Atualizado" e suba o arquivo em data/ no repositório.</p>
+<button class="btn light admin-only" id="exportBtn" type="button">Exportar JSON Atualizado</button>
+<button class="btn light" id="adminBtn" type="button">Acesso Admin</button>
+</div>
+</aside>
+
 <div class="layout">
 <main>
-<section class="gaveta" id="gaveta">
-<button class="g-head" id="gHead" type="button" aria-expanded="false" aria-controls="gBody"><span class="g-txt"><strong id="gTitle">Campeonato</strong><span class="g-status" id="gStatus">Carregando…</span></span><i class="chev" aria-hidden="true"></i></button>
+<div id="viewCamp">
+<section class="gaveta" id="gaveta" hidden>
+<button class="g-head" id="gHead" type="button" aria-expanded="false" aria-controls="gBody"><span class="g-txt"><span class="g-k" id="gKick"></span><strong id="gTitle">Campeonato</strong><span class="g-status" id="gStatus">Carregando…</span></span><i class="chev" aria-hidden="true"></i></button>
 <div class="g-body" id="gBody"><div class="g-in"><div class="g-grid">
 <section class="card" id="camp"></section>
-<section class="card" id="tabela" hidden></section>
+<div class="subtabs" id="subtabs" role="tablist" aria-label="Partes do campeonato">
+<button type="button" role="tab" data-tab="tabela" aria-selected="true">Classificação</button>
+<button type="button" role="tab" data-tab="jogos" aria-selected="false">Jogos</button>
+<button type="button" role="tab" data-tab="ko" aria-selected="false">Mata-mata</button>
+</div>
+<section class="card" id="tabela"></section>
 <section class="card" id="jogos" hidden></section>
 <section class="card" id="ko" hidden></section>
 </div></div></div>
 </section>
+<section class="card create" id="criar" hidden></section>
+<section class="card past" id="passados" aria-labelledby="pastT"></section>
+</div>
 <section class="resenha" id="resenha" hidden aria-labelledby="rTitle">
 <div class="r-head"><span class="g-txt"><strong id="rTitle">Resenha / Sorteio</strong><span class="g-status">Sorteios entre amigos, fora do campeonato oficial</span></span></div>
 <div class="r-body" id="rBody"></div>
 </section>
 </main>
-<aside class="side" id="perfAside" aria-label="Perfis de jogadores"><section id="perfis"></section></aside>
 </div>
-<button class="fab" id="perfOpen" type="button" aria-controls="perfAside" aria-expanded="false">Perfis</button>
+
+<aside class="side" id="perfAside" aria-label="Perfis de jogadores"><section id="perfis"></section></aside>
 <div class="scrim" id="scrim" hidden></div>
 <div class="champfx" id="champFx" hidden></div>
-<script src="js/config.js?v=20261214"></script><script src="js/storage.js?v=20261214"></script><script src="js/roulette.js?v=20261214"></script><script src="js/tournament.js?v=20261214"></script>
+<script src="js/config.js?v=20261214b"></script><script src="js/storage.js?v=20261214b"></script><script src="js/roulette.js?v=20261214b"></script><script src="js/tournament.js?v=20261214b"></script>
 </body></html>

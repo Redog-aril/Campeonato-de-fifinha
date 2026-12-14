@@ -2,11 +2,32 @@
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hall dos Campeões</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Condensed:wght@600;700&family=Cormorant+Garamond:ital,wght@0,500;0,700;1,500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/styles.css"></head>
+<link rel="stylesheet" href="css/styles.css?v=20261214b"></head>
 <body class="hall">
-<header class="top"><div class="in"><a class="brand" href="index.html">Copa FIFA 26</a><nav><a href="index.html">Campeonato</a><a href="hall-dos-campeoes.html" class="on">Hall dos Campeões</a></nav><button class="btn ghost admin-only" id="exportBtn">Exportar JSON Atualizado</button><button class="btn ghost" id="adminBtn">Acesso Admin</button></div></header><p id="draftNote" class="note admin-only" hidden>Há alterações locais ainda não publicadas. Use "Exportar JSON Atualizado" e suba o arquivo em data/ no repositório.</p>
+<header class="top"><div class="in">
+<button class="burger" id="menuBtn" type="button" aria-label="Abrir menu" aria-expanded="false" aria-controls="menu"><span></span><span></span><span></span></button>
+<a class="brand" href="index.html">Copa FIFA 26</a>
+</div></header>
+
+<!-- Menu lateral único (☰): navegação, perfis e, na base, a área de Admin -->
+<aside class="menu" id="menu" aria-label="Menu principal">
+<div class="mh"><strong>Menu</strong><button class="x" type="button" aria-label="Fechar menu">×</button></div>
+<nav class="mn" aria-label="Seções">
+<a href="index.html#campeonato" data-view="campeonato">Campeonato</a>
+<a href="index.html#resenha" id="navRes" data-view="resenha">Resenha</a>
+<a href="hall-dos-campeoes.html" data-page="hall">Hall dos Campeões</a>
+<a href="index.html#perfis" data-view="perfis">Perfis</a>
+</nav>
+<div class="mf">
+<p id="draftNote" class="note admin-only" hidden>Há alterações locais ainda não publicadas. Use "Exportar JSON Atualizado" e suba o arquivo em data/ no repositório.</p>
+<button class="btn light admin-only" id="exportBtn" type="button">Exportar JSON Atualizado</button>
+<button class="btn light" id="adminBtn" type="button">Acesso Admin</button>
+</div>
+</aside>
+<div class="scrim" id="scrim" hidden></div>
+
 <div class="wrap"><h1>Hall dos Campeões</h1><div class="orn" aria-hidden="true"></div><p class="lead">Quadro de honra: quem levantou a taça em cada edição.</p>
 <section class="gal" id="gallery"></section>
 <section class="card admin-only" id="hallForm"></section></div>
-<script src="js/config.js"></script><script src="js/storage.js"></script><script src="js/hall.js"></script>
+<script src="js/config.js?v=20261214b"></script><script src="js/storage.js?v=20261214b"></script><script src="js/hall.js?v=20261214b"></script>
 </body></html>

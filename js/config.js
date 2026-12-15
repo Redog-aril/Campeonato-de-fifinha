@@ -1,7 +1,7 @@
 // Troque o PIN antes de publicar. Ele fica visível no código do site:
 // serve para evitar mexidas acidentais, não é segurança de verdade.
 window.CONFIG = {
-  ADMIN_PIN: "1234",
+  ADMIN_PIN: "2213",
   STATE_URL: "data/estado-campeonato.json",
   // 12 times de elite da Europa (FIFA 26). Edite nomes à vontade; "short" é o texto da roleta.
   TEAMS: [

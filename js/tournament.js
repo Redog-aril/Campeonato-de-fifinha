@@ -31,6 +31,9 @@
     S().hall.filter(h => h.playerId === id).forEach(h => first.add(String(h.id).replace('auto-', '')));
     S().pastTournaments.forEach(p => { if (p.championId === id) first.add(String(p.id)); if (is(p.runnerUpId, p.runnerUp)) second++; if (is(p.thirdId, p.third)) thd++; });
     if (T()) { const x = podium(T()); if (x[0] === id) first.add(String(T().id)); if (x[1] === id) second++; if (x[2] === id) thd++; }
+    const player = P(id), awards = player && player.podiumAwards || {};
+    second += Math.max(0, Math.floor(Number(awards.second) || 0));
+    thd += Math.max(0, Math.floor(Number(awards.third) || 0));
     return [first.size, second, thd];
   };
   let pq = '';
@@ -390,7 +393,7 @@
     ro = null;
     if (!bk || !window.ResizeObserver) { scheduleLinks(); return; }
     ro = new ResizeObserver(scheduleLinks);
-    [bk, bk.closest('.bk-scroll'), $('#ko'), $('#gBody'), ...bk.querySelectorAll('.bm, .champion-plaque, .third-wrap')]
+    [bk, bk.closest('.bk-scroll'), bk.closest('.bk-pitch'), $('#ko'), $('#gBody'), ...bk.querySelectorAll('.bm, .champion-plaque, .third-wrap')]
       .filter(Boolean)
       .forEach(node => ro.observe(node));
     scheduleLinks();
@@ -447,7 +450,7 @@
         ].join('');
       }
 
-      el.innerHTML = `<h2>Mata-mata</h2><div class="bk-scroll"><div class="bk k${size}${championId ? ' has-champ' : ''}"><svg class="bk-svg" aria-hidden="true"></svg>${columns}</div></div>${ctl}`;
+      el.innerHTML = `<h2>Mata-mata</h2><div class="bk-scroll"><div class="bk-pitch"><div class="bk k${size}${championId ? ' has-champ' : ''}"><svg class="bk-svg" aria-hidden="true"></svg>${columns}</div></div></div>${ctl}`;
       watchBracket(el.querySelector('.bk'));
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(scheduleLinks);
     }
@@ -496,55 +499,41 @@
 
   function renderProfiles() {
     const el = $('#perfis'), t = T();
-    const count = value => {
-      const n = Number(value);
-      return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
-    };
+    const count = value => { const n = Number(value); return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0; };
     const number = value => count(value).toLocaleString('pt-BR');
-
+    const roster = S().players.map(p => ({ p, podium: places(p.id) }))
+      .sort((x, y) => count(y.podium[0]) - count(x.podium[0]) || count(y.podium[1]) - count(x.podium[1]) || count(y.podium[2]) - count(x.podium[2]) || String(x.p.name).localeCompare(String(y.p.name)));
+    const leader = roster.length && count(roster[0].podium[0]) > 0 ? roster[0].p.id : null;
+    const medal = ['assets/medalha-ouro.png','assets/medalha-prata.png','assets/medalha-bronze.png'];
     el.innerHTML = `<div class="ph"><div><span class="ph-kicker">BAGRES LEAGUE</span><h2>Perfis dos jogadores</h2></div><button class="x" id="perfX" type="button" aria-label="Fechar perfis">×</button></div>${adm() ? '<div class="form profile-form"><input id="pName" placeholder="Nome do jogador" aria-label="Nome"><input id="pNick" placeholder="Apelido" aria-label="Apelido"><input id="pFile" type="file" accept="image/*" aria-label="Foto (opcional)"><button class="btn alt" id="pAdd" type="button">Cadastrar jogador</button></div>' : ''}
       <input id="pQ" type="search" placeholder="⌕  Buscar jogador" aria-label="Buscar jogador" value="${esc(pq)}">
-      <div class="profiles">${S().players.map(p => ({ p, podium: places(p.id) })).sort((x, y) => count(y.podium[0]) - count(x.podium[0]) || count(y.podium[1]) - count(x.podium[1]) || count(y.podium[2]) - count(x.podium[2]) || String(x.p.name).localeCompare(String(y.p.name))).map(({ p, podium: c }) => {
-        const current = t ? live(t, p.id) : { g: 0, j: 0 };
-        const games = count(p.games) + count(current.j);
-        const goals = count(p.goals) + count(current.g);
-        const titles = count(c[0]);
-        return `<article class="prof pc${titles ? ' champ' : ''}" data-n="${esc(lbl(p.id).toLowerCase())}">
-          <div class="who"><span class="pc-ribbon">${titles ? '🏆 CAMPEÃO' : 'JOGADOR'}</span>${Store.avatar(p, { size: 'lg', crown: titles > 0 })}<h3>${esc(p.name || 'Jogador')}</h3><p class="pc-nick">${esc(p.nick || 'Sem apelido')}</p></div>
-          <dl class="pod" aria-label="Histórico no pódio">${[['Campeão', c[0], 's1'], ['Vice', c[1], 's2'], ['3º lugar', c[2], 's3']].map(([label, value, cls], i) => `<div class="pod-row"><i class="star ${cls}" aria-hidden="true">${i + 1}</i><dt>${label}</dt><dd>${number(value)}</dd></div>`).join('')}</dl>
-          <dl class="st" aria-label="Estatísticas do jogador">${[['⚽', 'Jogos', games], ['🥅', 'Gols', goals], ['🏆', 'Títulos', titles]].map(([icon, label, value], i) => `<div class="metric m${i + 1}"><dt><span aria-hidden="true">${icon}</span>${label}</dt><dd>${number(value)}</dd></div>`).join('')}</dl>
-          ${adm() ? `<div class="pa" aria-label="Ações do administrador"><button class="link" type="button" data-edit="${esc(p.id)}">Editar</button><button class="link" type="button" data-foto="${esc(p.id)}">Foto</button><button class="link" type="button" data-url="${esc(p.id)}">Foto (URL)</button><button class="link" type="button" data-nofoto="${esc(p.id)}" ${p.foto ? '' : 'disabled'}>Sem foto</button><button class="link danger" type="button" data-del="${esc(p.id)}">Excluir</button><input type="file" accept="image/*" hidden data-file="${esc(p.id)}"></div>` : ''}
+      <div class="profiles">${roster.map(({p,podium:c}) => {
+        const current = t ? live(t,p.id) : {g:0,j:0};
+        const games = count(p.games) + count(current.j), goals = count(p.goals) + count(current.g), titles = count(c[0]);
+        const isTopChampion = p.id === leader;
+        return `<article class="prof pc${isTopChampion ? ' champ' : ''}" data-n="${esc(lbl(p.id).toLowerCase())}">
+          <div class="who">${isTopChampion ? '<span class="pc-ribbon">🏆 CAMPEÃO MAIS VITORIOSO</span>' : '<span class="pc-ribbon">JOGADOR</span>'}${Store.avatar(p,{size:'lg',crown:isTopChampion})}<h3>${esc(p.name || 'Jogador')}</h3><p class="pc-nick">${esc(p.nick || 'Sem apelido')}</p></div>
+          <dl class="pod" aria-label="Histórico no pódio">${[['Campeão',c[0],'s1'],['Vice',c[1],'s2'],['3º lugar',c[2],'s3']].map(([label,value,cls],i)=>`<div class="pod-row"><img class="pod-medal ${cls}" src="${medal[i]}" alt="Medalha de ${label}"><dt>${label}</dt><dd>${number(value)}</dd></div>`).join('')}</dl>
+          <dl class="st" aria-label="Estatísticas do jogador">${[['⚽','Jogos',games],['🥅','Gols',goals],['🏆','Títulos',titles]].map(([icon,label,value],i)=>`<div class="metric m${i+1}"><dt><span aria-hidden="true">${icon}</span>${label}</dt><dd>${number(value)}</dd></div>`).join('')}</dl>
+          ${adm() ? `<div class="pa" aria-label="Ações do administrador"><button class="link" type="button" data-edit="${esc(p.id)}">Editar</button><button class="link" type="button" data-foto="${esc(p.id)}">Foto</button><button class="link" type="button" data-url="${esc(p.id)}">Foto (URL)</button><button class="link" type="button" data-nofoto="${esc(p.id)}" ${p.foto ? '' : 'disabled'}>Sem foto</button><button class="link danger" type="button" data-del="${esc(p.id)}">Excluir</button><input type="file" accept="image/*" hidden data-file="${esc(p.id)}"></div><div class="award-admin"><span>Registrar pódio</span><label>🥈 Vice <input type="number" min="0" step="1" value="${number((p.podiumAwards||{}).second)}" data-award="second" data-player="${esc(p.id)}" aria-label="Quantidade de vice-campeonatos"></label><label>🥉 3º lugar <input type="number" min="0" step="1" value="${number((p.podiumAwards||{}).third)}" data-award="third" data-player="${esc(p.id)}" aria-label="Quantidade de terceiros lugares"></label></div>` : ''}
         </article>`;
       }).join('') || '<p class="mut empty-profiles">Nenhum jogador cadastrado.</p>'}</div>`;
 
     const filter = () => el.querySelectorAll('.pc').forEach(card => { card.hidden = !card.dataset.n.includes(pq.trim().toLowerCase()); });
-    $('#pQ').oninput = e => { pq = e.target.value; filter(); };
-    filter();
-
+    $('#pQ').oninput = e => { pq = e.target.value; filter(); }; filter();
+    el.querySelectorAll('[data-award]').forEach(input => input.onchange = () => {
+      const p = P(input.dataset.player); if (!p) return;
+      p.podiumAwards = p.podiumAwards || {};
+      p.podiumAwards[input.dataset.award] = Math.max(0, Math.floor(Number(input.value) || 0));
+      Store.save(); renderProfiles();
+    });
     const add = $('#pAdd');
-    if (add) add.onclick = async () => {
-      const n = $('#pName').value.trim(), f = $('#pFile').files[0]; if (!n) return;
-      newPlayer(n, $('#pNick').value.trim(), f ? await Store.imgToData(f).catch(() => '') : ''); render();
-    };
-    el.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => {
-      const p = P(b.dataset.edit), n = prompt('Nome do jogador:', p.name);
-      if (n === null) return;
-      p.name = n.trim() || p.name;
-      const k = prompt('Apelido (opcional):', p.nick || ''); if (k !== null) p.nick = k.trim();
-      Store.save(); render();
-    });
-    el.querySelectorAll('[data-foto]').forEach(b => b.onclick = () => el.querySelector(`[data-file="${b.dataset.foto}"]`).click());
-    el.querySelectorAll('[data-url]').forEach(b => b.onclick = () => {
-      const p = P(b.dataset.url), u = prompt('Endereço (URL) da foto:', /^data:/.test(p.foto || '') ? '' : (p.foto || ''));
-      if (u === null) return;
-      p.foto = u.trim(); Store.save(); render();
-    });
-    el.querySelectorAll('[data-nofoto]').forEach(b => b.onclick = () => { if (!b.disabled) { P(b.dataset.nofoto).foto = ''; Store.save(); render(); } });
-    el.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
-      const p = P(b.dataset.del);
-      if (t && t.players.includes(p.id)) { alert('Esse jogador está no campeonato atual. Reinicie ou arquive o campeonato antes de excluir.'); return; }
-      if (confirm(`Excluir o perfil de ${p.name}?`)) { S().players = S().players.filter(x => x !== p); picked.delete(p.id); Store.save(); render(); }
-    });
+    if (add) add.onclick = async () => { const n=$('#pName').value.trim(),f=$('#pFile').files[0]; if(!n)return; newPlayer(n,$('#pNick').value.trim(),f?await Store.imgToData(f).catch(()=> ''):''); render(); };
+    el.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{const p=P(b.dataset.edit),n=prompt('Nome do jogador:',p.name);if(n===null)return;p.name=n.trim()||p.name;const k=prompt('Apelido (opcional):',p.nick||'');if(k!==null)p.nick=k.trim();Store.save();render();});
+    el.querySelectorAll('[data-foto]').forEach(b=>b.onclick=()=>el.querySelector(`[data-file="${b.dataset.foto}"]`).click());
+    el.querySelectorAll('[data-url]').forEach(b=>b.onclick=()=>{const p=P(b.dataset.url),u=prompt('Endereço (URL) da foto:',/^data:/.test(p.foto||'')?'':(p.foto||''));if(u===null)return;p.foto=u.trim();Store.save();render();});
+    el.querySelectorAll('[data-nofoto]').forEach(b=>b.onclick=()=>{if(!b.disabled){P(b.dataset.nofoto).foto='';Store.save();render();}});
+    el.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{const p=P(b.dataset.del);if(t&&t.players.includes(p.id)){alert('Esse jogador está no campeonato atual. Reinicie ou arquive o campeonato antes de excluir.');return;}if(confirm(`Excluir o perfil de ${p.name}?`)){S().players=S().players.filter(x=>x!==p);picked.delete(p.id);Store.save();render();}});
   }
 
   /* ---------- Resenha / Sorteio (fora do campeonato oficial) ----------

@@ -1,1 +1,41 @@
-{"updatedAt":0,"players":[],"tournament":null,"pastTournaments":[],"roulette":{"preset":"clubes","lists":{"clubes":["Real Madrid","PSG","Liverpool","Roma","Atlético de Madrid","Barcelona","Manchester City","Manchester United","Bayern de Munique","Arsenal","Chelsea","Real Betis","Inter de Milão"],"selecoes":["Brasil","Itália","França","Argentina","Inglaterra","Alemanha","Espanha","Portugal"]}},"hall":[],"ui":{"open":false}}
+{"{
+  "updatedAt": 0,
+  "players": [],
+  "tournament": null,
+  "pastTournaments": [],
+  "roulette": {
+    "preset": "clubes",
+    "lists": {
+      "clubes": [
+        "Real Madrid",
+        "PSG",
+        "Liverpool",
+        "Roma",
+        "Atlético de Madrid",
+        "Barcelona",
+        "Manchester City",
+        "Manchester United",
+        "Bayern de Munique",
+        "Arsenal",
+        "Chelsea",
+        "Real Betis",
+        "Inter de Milão"
+      ],
+      "selecoes": [
+        "Brasil",
+        "Itália",
+        "França",
+        "Argentina",
+        "Inglaterra",
+        "Alemanha",
+        "Espanha",
+        "Portugal"
+      ]
+    }
+  },
+  "hall": [],
+  "ui": {
+    "open": false
+  }
+}
+ Madrid","PSG","Liverpool","Roma","Atlético de Madrid","Barcelona","Manchester City","Manchester United","Bayern de Munique","Arsenal","Chelsea","Real Betis","Inter de Milão"],"selecoes":["Brasil","Itália","França","Argentina","Inglaterra","Alemanha","Espanha","Portugal"]}},"hall":[],"ui":{"open":false}}

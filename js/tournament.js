@@ -333,7 +333,7 @@
     const svg = bk.querySelector('.bk-svg');
     if (!svg || getComputedStyle(svg).display === 'none') return;
     const R = bk.getBoundingClientRect();
-    if (!R.width || !R.height) return; // A aba ainda está oculta; o observer redesenha quando ela abrir.
+    if (!R.width || !R.height) return;
 
     const width = Math.max(bk.scrollWidth, bk.clientWidth, Math.ceil(R.width));
     const height = Math.max(bk.scrollHeight, bk.clientHeight, Math.ceil(R.height));
@@ -348,37 +348,38 @@
     let paths = '';
 
     t.ko.forEach(m => ['a', 'b'].forEach(k => {
-      const s = m[k] || {}, from = s.w || s.l;
+      const slotData = m[k] || {}, from = slotData.w || slotData.l;
       if (!from) return;
-      const a = box(from), b = box(m.id);
-      if (!a || !b) return;
-      const toRight = a.cx < b.cx;
-      const x1 = toRight ? a.r : a.l;
-      const x2 = toRight ? b.l : b.r;
-      const direction = toRight ? 1 : -1;
+      const source = box(from), target = box(m.id);
+      if (!source || !target) return;
       const sourceMatch = t.ko.find(x => x.id === from);
-      const active = s.w ? Boolean(winner(t, sourceMatch)) : false;
+      const active = slotData.w ? Boolean(winner(t, sourceMatch)) : false;
+      const toRight = source.cx < target.cx;
+      const x1 = toRight ? source.r : source.l;
+      const x2 = toRight ? target.l : target.r;
+      const direction = toRight ? 1 : -1;
+      const midX = x1 + (x2 - x1) * .5;
 
-      // A rota dos perdedores contorna a final pelo corredor inferior, sem cruzar o card central.
-      if (s.l) {
-        const lane = x1 + direction * 18;
-        paths += `<path class="l" d="M${x1} ${a.cy}H${lane}V${b.cy}H${x2}"/>`;
+      if (slotData.l && m.stage === 'T') {
+        // Perdedor da semi entra no 3º lugar por um corredor inferior dedicado.
+        const lowerLane = Math.min(height - 12, Math.max(source.b, target.t) + 18);
+        paths += `<path class="l" d="M${x1} ${source.cy}H${x1 + direction * 14}V${lowerLane}H${x2 - direction * 14}V${target.cy}H${x2}"/>`;
       } else {
-        const mid = (x1 + x2) / 2;
-        paths += `<path class="${active ? 'on' : ''}" d="M${x1} ${a.cy}H${mid}V${b.cy}H${x2}"/>`;
+        paths += `<path class="${active ? 'on' : ''}" d="M${x1} ${source.cy}H${midX}V${target.cy}H${x2}"/>`;
       }
     }));
 
-    // Compatibilidade com eventuais BYEs de edições antigas.
+    // BYEs de formatos antigos continuam ligados ao respectivo card de destino.
     bk.querySelectorAll('.bye').forEach(c => {
-      const b = box(c.dataset.to); if (!b) return;
-      const a = rel(c.getBoundingClientRect());
-      paths += `<path class="on" d="M${b.cx} ${a.b}V${b.t}"/>`;
+      const target = box(c.dataset.to);
+      if (!target) return;
+      const source = rel(c.getBoundingClientRect());
+      paths += `<path class="on" d="M${target.cx} ${source.b}V${target.t}"/>`;
     });
 
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-    svg.setAttribute('width', width);
-    svg.setAttribute('height', height);
+    svg.setAttribute('width', String(width));
+    svg.setAttribute('height', String(height));
     svg.setAttribute('preserveAspectRatio', 'none');
     svg.innerHTML = paths;
   }

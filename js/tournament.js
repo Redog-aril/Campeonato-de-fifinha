@@ -322,65 +322,40 @@
       if (adm() && fin && m.pen) pen += `<small class="pen">Decidida nos pênaltis: ${esc(lbl(ids[m.pen === 'a' ? 0 : 1]))}</small>`;
     }
     const classes = ['bm', fin ? 'fin' : '', thirdMatch ? 'third' : ''].filter(Boolean).join(' ');
-    const heading = fin ? 'Grande Final' : thirdMatch ? 'Disputa de 3º lugar' : m.label;
+    const heading = fin ? 'Grande Final' : thirdMatch ? '3º Lugar' : m.label;
     return `<div class="${classes}" data-m="${esc(m.id)}" data-stage="${esc(m.stage)}"><h3>${esc(heading)}</h3>${row(slots[0], 'a', 0)}${row(slots[1], 'b', 1)}${pen}</div>`;
   }
 
-  // Desenha os conectores com as coordenadas atuais dos cards, já considerando scroll e redimensionamentos.
+  // Conectores: medidos nos cards já renderizados (refeitos a cada render e redimensionamento).
   function drawLinks() {
     const bk = document.querySelector('.bk'), t = T();
-    if (!bk || !t || !bk.isConnected) return;
-    const svg = bk.querySelector('.bk-svg');
-    if (!svg || getComputedStyle(svg).display === 'none') return;
+    const svg = bk && bk.querySelector('.bk-svg');
+    if (!svg || !t || getComputedStyle(svg).display === 'none') return;
     const R = bk.getBoundingClientRect();
     if (!R.width || !R.height) return;
-
-    const width = Math.max(bk.scrollWidth, bk.clientWidth, Math.ceil(R.width));
-    const height = Math.max(bk.scrollHeight, bk.clientHeight, Math.ceil(R.height));
-    const rel = r => ({
-      l: r.left - R.left, r: r.right - R.left,
-      t: r.top - R.top, b: r.bottom - R.top,
-      cx: (r.left + r.right) / 2 - R.left,
-      cy: (r.top + r.bottom) / 2 - R.top
-    });
-    const cards = new Map(Array.from(bk.querySelectorAll('.bm[data-m]'), e => [e.dataset.m, e]));
-    const box = id => { const e = cards.get(id); return e ? rel(e.getBoundingClientRect()) : null; };
+    const box = id => {
+      const e = bk.querySelector(`.bm[data-m="${id}"]`);
+      if (!e) return null;
+      const r = e.getBoundingClientRect(), l = r.left - R.left, top = r.top - R.top;
+      return { l, r: l + r.width, b: top + r.height, cx: l + r.width / 2, cy: top + r.height / 2 };
+    };
+    const n = v => Math.round(v * 10) / 10;
     let paths = '';
-
     t.ko.forEach(m => ['a', 'b'].forEach(k => {
-      const slotData = m[k] || {}, from = slotData.w || slotData.l;
-      if (!from) return;
-      const source = box(from), target = box(m.id);
-      if (!source || !target) return;
-      const sourceMatch = t.ko.find(x => x.id === from);
-      const active = slotData.w ? Boolean(winner(t, sourceMatch)) : false;
-      const toRight = source.cx < target.cx;
-      const x1 = toRight ? source.r : source.l;
-      const x2 = toRight ? target.l : target.r;
-      const direction = toRight ? 1 : -1;
-      const midX = x1 + (x2 - x1) * .5;
-
-      if (slotData.l && m.stage === 'T') {
-        // Perdedor da semi entra no 3º lugar por um corredor inferior dedicado.
-        const lowerLane = Math.min(height - 12, Math.max(source.b, target.t) + 18);
-        paths += `<path class="l" d="M${x1} ${source.cy}H${x1 + direction * 14}V${lowerLane}H${x2 - direction * 14}V${target.cy}H${x2}"/>`;
+      const s = m[k] || {}, from = s.w || s.l;
+      const a = from && box(from), z = a && box(m.id);
+      if (!z) return;
+      const src = t.ko.find(x => x.id === from), on = src && winner(t, src) ? 'on' : '';
+      const toRight = a.cx < z.cx, x2 = toRight ? z.l : z.r;
+      if (s.l) {
+        // Perdedor: desce da semifinal e entra pela lateral do 3º lugar.
+        paths += `<path class="l ${on}" d="M${n(a.cx)} ${n(a.b)}V${n(z.cy)}H${n(x2)}"/>`;
       } else {
-        paths += `<path class="${active ? 'on' : ''}" d="M${x1} ${source.cy}H${midX}V${target.cy}H${x2}"/>`;
+        const x1 = toRight ? a.r : a.l;
+        paths += `<path class="${on}" d="M${n(x1)} ${n(a.cy)}H${n((x1 + x2) / 2)}V${n(z.cy)}H${n(x2)}"/>`;
       }
     }));
-
-    // BYEs de formatos antigos continuam ligados ao respectivo card de destino.
-    bk.querySelectorAll('.bye').forEach(c => {
-      const target = box(c.dataset.to);
-      if (!target) return;
-      const source = rel(c.getBoundingClientRect());
-      paths += `<path class="on" d="M${target.cx} ${source.b}V${target.t}"/>`;
-    });
-
-    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-    svg.setAttribute('width', String(width));
-    svg.setAttribute('height', String(height));
-    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.setAttribute('viewBox', `0 0 ${R.width} ${R.height}`);
     svg.innerHTML = paths;
   }
 
@@ -426,10 +401,9 @@
       };
       const finalMatch = match('F'), thirdMatch = match('T3');
       const finalBlock = finalMatch ? `<div class="bcol st-F center-col" data-round="F">
-        <div class="final-wrap"><div class="bn">${koCard(t, finalMatch)}</div>
-          ${championId ? `<div class="champion-plaque"><span class="plaque-k">🏆 CAMPEÃO DA BAGRES LEAGUE</span><div class="plaque-main">${Store.avatar(P(championId), { size: 'md', crown: true })}<span><b>${esc(lbl(championId))}</b><small>${esc(team(championId))}</small></span></div></div>` : ''}
-        </div>
-        ${thirdMatch ? `<section class="third-wrap" aria-label="Disputa pelo terceiro lugar"><div class="third-cap"><span>DISPUTA PELO PÓDIO</span><b>🥉 3º lugar</b></div><div class="bn">${koCard(t, thirdMatch)}</div></section>` : ''}
+        <div class="final-wrap"><div class="bn">${koCard(t, finalMatch)}</div></div>
+        ${thirdMatch ? `<section class="third-wrap" aria-label="Disputa pelo terceiro lugar"><div class="bn">${koCard(t, thirdMatch)}</div></section>` : ''}
+        ${championId ? `<div class="champion-plaque"><span class="plaque-k">🏆 CAMPEÃO DA BAGRES LEAGUE</span><div class="plaque-main">${Store.avatar(P(championId), { size: 'md', crown: true })}<span><b>${esc(lbl(championId))}</b><small>${esc(team(championId))}</small></span></div></div>` : ''}
       </div>` : '';
 
       let columns;

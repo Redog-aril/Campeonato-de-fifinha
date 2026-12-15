@@ -54,7 +54,8 @@
   // Gols e jogos do campeonato em andamento, calculados dos placares (corrigir placar nunca duplica).
   function live(t, id) {
     let g = 0, j = 0;
-    const add = (a, b, hs, as) => { if (a === id) { g += hs; j++; } if (b === id) { g += as; j++; } };
+    const n = v => Number(v) || 0;
+    const add = (a, b, hs, as) => { if (a === id) { g += n(hs); j++; } if (b === id) { g += n(as); j++; } };
     t.matches.filter(done).forEach(m => add(m.a, m.b, m.hs, m.as));
     t.ko.filter(done).forEach(m => add(slot(t, m.a), slot(t, m.b), m.hs, m.as));
     return { g, j };
@@ -116,6 +117,14 @@
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (canvas.isConnected) w.setTeams(cur); });
     return { setTeams(t) { cur = t; w.setTeams(t); }, spin: () => w.spin() };
   }
+  // Gira a roleta e SEMPRE responde: com o time sorteado ou com null (roleta vazia, já girando, erro ou demora demais).
+  // Assim nenhuma tela fica presa em "girando" esperando uma promessa que nunca termina.
+  const spinWith = (wheel, limit = 15000) => new Promise(res => {
+    let over = false;
+    const end = v => { if (!over) { over = true; clearTimeout(timer); res(v || null); } };
+    const timer = setTimeout(() => end(null), limit);
+    try { Promise.resolve(wheel.spin()).then(end, () => end(null)); } catch (err) { end(null); }
+  });
 
   /* ---------- editor de roleta (presets Clubes/Seleções + itens editáveis) ----------
      o.data() devolve { preset, lists:{clubes,selecoes} } (objeto que o editor altera), o.save() persiste,
@@ -202,8 +211,10 @@
     const hint = t.champion ? 'O campeão continua no Hall.' : 'Ainda não há campeão: a edição fica no histórico sem campeão.';
     const open3 = t.ko.some(m => m.stage === 'T') && !podium(t)[2] ? ' A disputa de 3º lugar ainda não foi decidida.' : '';
     if (!confirm(`Encerrar e arquivar "${t.name}"? A edição vai para Campeonatos passados, gols e jogos serão somados aos perfis e você poderá criar a próxima. ${hint}${open3}`)) return;
-    const snap = snapshot(t);
-    t.players.forEach(id => { const p = P(id), s = live(t, id); if (p) { p.goals += s.g; p.games += s.j; } });
+    syncChampion(t);
+    const snap = snapshot(t), already = S().pastTournaments.some(x => x.id === snap.id);
+    // Gols e jogos entram nos perfis uma única vez por edição (arquivar de novo a mesma edição não soma outra vez).
+    if (!already) t.players.forEach(id => { const p = P(id), s = live(t, id); if (p) { p.goals += s.g; p.games += s.j; } });
     S().pastTournaments = [snap, ...S().pastTournaments.filter(x => x.id !== snap.id)];
     S().tournament = null; Store.save(); render();
   }
@@ -228,16 +239,26 @@
       ${adm() && ph !== 'draw' ? '<div class="acts"><button class="btn alt danger" id="tReset" type="button">Reiniciar campeonato</button></div>' : ''}`;
     if (wheel) {
       const R = mkWheel($('#wheel'), avail);
-      const give = tm => { t.draws[next] = tm.name; if (!t.players.some(id => !t.draws[id])) genMatches(t); Store.save(); };
+      // Só vale se ainda for o mesmo campeonato, o jogador ainda esperar time e o time seguir livre (evita sorteio duplicado após um redesenho).
+      const give = tm => {
+        if (T() !== t || t.draws[next] || Object.values(t.draws).includes(tm.name)) return false;
+        t.draws[next] = tm.name;
+        if (!t.players.some(id => !t.draws[id])) genMatches(t);
+        Store.save(); return true;
+      };
       $('#spin').onclick = async e => {
-        e.target.disabled = $('#skip').disabled = true;
-        const tm = await R.spin();
-        if (!tm) { e.target.disabled = false; return; }
-        give(tm);
-        const m = $('#spinMsg'); m.hidden = false; m.textContent = `${lbl(next)} ficou com ${tm.name}!`;
+        const btn = e.currentTarget, skip = $('#skip');
+        btn.disabled = skip.disabled = true;
+        const tm = await spinWith(R);
+        if (!tm || !give(tm)) {
+          if (btn.isConnected) btn.disabled = skip.disabled = false;
+          if (tm) render();
+          return;
+        }
+        const m = $('#spinMsg'); if (m) { m.hidden = false; m.textContent = `${lbl(next)} ficou com ${tm.name}!`; }
         setTimeout(render, 1800);
       };
-      $('#skip').onclick = () => { give(avail[rnd(avail.length)]); render(); };
+      $('#skip').onclick = () => { if (give(avail[rnd(avail.length)])) render(); };
     }
     const rp = $('#replay'); if (rp) rp.onclick = () => fx(t.champion);
     const rs = $('#tReset'), ar = $('#tArchive');
@@ -326,55 +347,69 @@
     return `<div class="${classes}" data-m="${esc(m.id)}" data-stage="${esc(m.stage)}"><h3>${esc(heading)}</h3>${row(slots[0], 'a', 0)}${row(slots[1], 'b', 1)}${pen}</div>`;
   }
 
-  // Conectores: medidos nos cards já renderizados (refeitos a cada render e redimensionamento).
+  /* ---------- Chaveamento: conectores SVG e renderização do campo ---------- */
+  // As linhas são medidas nos cartões já renderizados, em coordenadas do próprio .bk (o SVG cobre o .bk inteiro).
+  // Sólidas: vencedor → próxima fase. Tracejadas: perdedor da semifinal → 3º lugar.
+  // Só existem no campo espelhado: nos layouts empilhado e de duas colunas o CSS esconde o SVG (display:none).
   function drawLinks() {
     const bk = document.querySelector('.bk'), t = T();
     const svg = bk && bk.querySelector('.bk-svg');
-    if (!svg || !t || getComputedStyle(svg).display === 'none') return;
-    const R = bk.getBoundingClientRect();
-    if (!R.width || !R.height) return;
+    if (!svg || !t) return;
+    const R = bk.getBoundingClientRect(); // força o layout (e as container queries) antes de ler o display do SVG
+    if (!R.width || !R.height || getComputedStyle(svg).display === 'none') { if (svg.firstChild) svg.textContent = ''; return; }
     const box = id => {
       const e = bk.querySelector(`.bm[data-m="${id}"]`);
       if (!e) return null;
       const r = e.getBoundingClientRect(), l = r.left - R.left, top = r.top - R.top;
       return { l, r: l + r.width, b: top + r.height, cx: l + r.width / 2, cy: top + r.height / 2 };
     };
-    const n = v => Math.round(v * 10) / 10;
+    const n = v => Math.round(v * 2) / 2;
     let paths = '';
     t.ko.forEach(m => ['a', 'b'].forEach(k => {
       const s = m[k] || {}, from = s.w || s.l;
       const a = from && box(from), z = a && box(m.id);
       if (!z) return;
-      const src = t.ko.find(x => x.id === from), on = src && winner(t, src) ? 'on' : '';
+      const src = t.ko.find(x => x.id === from), on = src && winner(t, src) ? ' on' : '';
       const toRight = a.cx < z.cx, x2 = toRight ? z.l : z.r;
       if (s.l) {
-        // Perdedor: desce da semifinal e entra pela lateral do 3º lugar.
-        paths += `<path class="l ${on}" d="M${n(a.cx)} ${n(a.b)}V${n(z.cy)}H${n(x2)}"/>`;
+        // Perdedor: desce do centro da semifinal e entra pela lateral do 3º lugar.
+        paths += `<path class="l${on}" data-from="${esc(from)}" data-to="${esc(m.id)}" d="M${n(a.cx)} ${n(a.b)}V${n(z.cy)}H${n(x2)}"/>`;
       } else {
         const x1 = toRight ? a.r : a.l;
-        paths += `<path class="${on}" d="M${n(x1)} ${n(a.cy)}H${n((x1 + x2) / 2)}V${n(z.cy)}H${n(x2)}"/>`;
+        paths += `<path class="w${on}" data-from="${esc(from)}" data-to="${esc(m.id)}" d="M${n(x1)} ${n(a.cy)}H${n((x1 + x2) / 2)}V${n(z.cy)}H${n(x2)}"/>`;
       }
     }));
     svg.setAttribute('viewBox', `0 0 ${R.width} ${R.height}`);
+    svg.setAttribute('preserveAspectRatio', 'none');
     svg.innerHTML = paths;
   }
 
   let ro = null, linkFrame = 0;
+  // Redesenha no próximo quadro (vários pedidos no mesmo quadro viram um só).
   const scheduleLinks = () => {
-    if (linkFrame) cancelAnimationFrame(linkFrame);
+    if (linkFrame) return;
     linkFrame = requestAnimationFrame(() => { linkFrame = 0; drawLinks(); });
   };
   function watchBracket(bk) {
     if (ro) ro.disconnect();
     ro = null;
-    if (!bk || !window.ResizeObserver) { scheduleLinks(); return; }
-    ro = new ResizeObserver(scheduleLinks);
-    [bk, bk.closest('.bk-scroll'), bk.closest('.bk-pitch'), $('#ko'), $('#gBody'), ...bk.querySelectorAll('.bm, .champion-plaque, .third-wrap')]
-      .filter(Boolean)
-      .forEach(node => ro.observe(node));
+    if (!bk) return;
+    drawLinks(); // o DOM novo já está medido: sem quadro sem linhas depois de cada placar
+    if (window.ResizeObserver) {
+      // O observador roda depois do layout e antes da pintura: as linhas acompanham o redimensionamento sem atraso.
+      ro = new ResizeObserver(() => drawLinks());
+      [bk, bk.closest('.bk-scroll'), ...bk.querySelectorAll('.bm, .champion-plaque, .third-wrap')].filter(Boolean).forEach(node => ro.observe(node));
+    }
     scheduleLinks();
   }
   window.addEventListener('resize', scheduleLinks);
+  window.addEventListener('orientationchange', scheduleLinks);
+  if (document.fonts) {
+    // Fonte carregada depois da primeira pintura muda a altura dos cartões e, com ela, a posição das linhas.
+    if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', scheduleLinks);
+    if (document.fonts.ready) document.fonts.ready.then(scheduleLinks);
+  }
+  // Gaveta abrindo/fechando: refaz ao fim da transição (o ResizeObserver já cobre as mudanças de tamanho).
   document.addEventListener('transitionend', e => {
     if (e.target && (e.target.id === 'gBody' || e.target.id === 'gaveta')) scheduleLinks();
   });
@@ -391,8 +426,12 @@
       el.innerHTML = '<h2>Mata-mata</h2><p class="mut">Definido ao fim da fase de grupos: Top 4 (semifinais) ou Top 8 (quartas, semifinais e final), sempre com disputa de 3º lugar.</p>' + ctl;
       watchBracket(null);
     } else {
-      const size = Number(t.koSize) || 4, championId = t.champion;
+      const championId = t.champion;
       const match = id => t.ko.find(x => x.id === id);
+      // O tamanho vem da própria chave (k4 só semifinais; k8 com quartas), não de um campo que pode estar desatualizado.
+      const quarters = t.ko.filter(m => m.stage === 'Q').length, size = quarters >= 4 ? 8 : quarters ? 6 : 4;
+      // Quartas de cada lado = as partidas que alimentam a semifinal daquele lado.
+      const feeders = id => { const m = match(id); return m ? [m.a, m.b].map(s => s && s.w).filter(Boolean) : []; };
       const roundCol = (ids, side) => {
         const ms = ids.map(match).filter(Boolean);
         if (!ms.length) return '';
@@ -405,29 +444,16 @@
         ${thirdMatch ? `<section class="third-wrap" aria-label="Disputa pelo terceiro lugar"><div class="bn">${koCard(t, thirdMatch)}</div></section>` : ''}
         ${championId ? `<div class="champion-plaque"><span class="plaque-k">🏆 CAMPEÃO DA BAGRES LEAGUE</span><div class="plaque-main">${Store.avatar(P(championId), { size: 'md', crown: true })}<span><b>${esc(lbl(championId))}</b><small>${esc(team(championId))}</small></span></div></div>` : ''}
       </div>` : '';
+      const columns = [
+        roundCol(feeders('S1'), 'left-side qualifier-col'),
+        roundCol(['S1'], 'left-side semi-col'),
+        finalBlock,
+        roundCol(['S2'], 'right-side semi-col'),
+        roundCol(feeders('S2'), 'right-side qualifier-col')
+      ].join('');
 
-      let columns;
-      if (size === 8 || size === 6) {
-        const leftQualifiers = size === 8 ? ['Q1', 'Q2'] : ['QB'];
-        const rightQualifiers = size === 8 ? ['Q3', 'Q4'] : ['QA'];
-        columns = [
-          roundCol(leftQualifiers, 'left-side qualifier-col'),
-          roundCol(['S1'], 'left-side semi-col'),
-          finalBlock,
-          roundCol(['S2'], 'right-side semi-col'),
-          roundCol(rightQualifiers, 'right-side qualifier-col')
-        ].join('');
-      } else {
-        columns = [
-          roundCol(['S1'], 'left-side semi-col'),
-          finalBlock,
-          roundCol(['S2'], 'right-side semi-col')
-        ].join('');
-      }
-
-      el.innerHTML = `<h2>Mata-mata</h2><div class="bk-scroll"><div class="bk-pitch"><div class="bk k${size}${championId ? ' has-champ' : ''}"><svg class="bk-svg" aria-hidden="true"></svg>${columns}</div></div></div>${ctl}`;
+      el.innerHTML = `<h2>Mata-mata</h2><div class="bk-scroll"><div class="bk-pitch k${size}"><div class="bk k${size}${championId ? ' has-champ' : ''}"><svg class="bk-svg" aria-hidden="true"></svg>${columns}</div></div></div>${ctl}`;
       watchBracket(el.querySelector('.bk'));
-      if (document.fonts && document.fonts.ready) document.fonts.ready.then(scheduleLinks);
     }
     el.querySelectorAll('[data-gen]').forEach(b => b.onclick = () => {
       const n = +b.dataset.gen, pend = t.matches.filter(m => !done(m)).length;
@@ -530,7 +556,7 @@
       names: Array.isArray(o.names) ? o.names.filter(x => typeof x === 'string' && x.trim()).slice(0, 24) : [],
       hist: Array.isArray(o.hist) ? o.hist.filter(h => h && h.team).slice(0, 20) : [],
       used: Array.isArray(o.used) ? o.used.filter(x => typeof x === 'string') : [],
-      games: null, wheel: null, spinning: false, refilled: false
+      games: null, wheel: null, spinning: false, pending: false, refilled: false
     };
   })();
   const rSave = () => Store.local.set('resenha', { mode: RD.mode, who: RD.who, norepeat: RD.norepeat, withTeams: RD.withTeams, preset: RD.preset, lists: RD.lists, names: RD.names, hist: RD.hist, used: RD.used });
@@ -559,7 +585,8 @@
   const gamesText = () => !RD.games ? '' : RD.games.games.map(g => `${g.a}${g.ta ? ' (' + g.ta + ')' : ''} x ${g.b}${g.tb ? ' (' + g.tb + ')' : ''}`).concat(RD.games.rest ? [`Folga: ${RD.games.rest}${RD.games.restTeam ? ' (' + RD.games.restTeam + ')' : ''}`] : []).join('\n');
 
   function renderResenha() {
-    const el = $('#rBody'); if (!el || RD.spinning) return;
+    const el = $('#rBody'); if (!el) return;
+    if (RD.spinning) { RD.pending = true; return; } // redesenha quando o giro terminar (ver lockResenha)
     if (!resOpen()) {
       el.innerHTML = '<div class="card"><h2>Resenha restrita</h2><p class="mut">Os sorteios de resenha estão liberados só para o admin. Use "Acesso Admin" no menu ☰.</p></div>';
       return;
@@ -612,6 +639,15 @@
     m.hidden = false; m.textContent = (who ? `${who} ficou com ${tm.name}!` : `Time sorteado: ${tm.name}!`) + (RD.refilled ? ' Todos os times já tinham saído, a roleta foi reabastecida.' : '');
   }
 
+  // Trava/destrava a aba Resenha durante o giro. Sempre volta ao normal: o giro termina, falha ou estoura o tempo
+  // (spinWith), e qualquer redesenho pedido no meio do giro (troca de aba, login/logout) é feito ao destravar.
+  function lockResenha(on) {
+    RD.spinning = on;
+    [$('#rlRes'), document.querySelector('#rBody .rs-tabs[aria-label="Tipo de sorteio"]')].forEach(node => { if (node) node.inert = on; });
+    ['#rSpin', '#rSkip', '#rWho', '#rNoRep', '#rClear'].forEach(sel => { const node = $(sel); if (node) node.disabled = on; });
+    if (!on && RD.pending) { RD.pending = false; if (view === 'resenha') renderResenha(); }
+  }
+
   function bindRoleta() {
     if (!$('#rWheel')) return;
     RD.wheel = mkWheel($('#rWheel'), rPool());
@@ -620,17 +656,18 @@
     $('#rNoRep').onchange = e => { RD.norepeat = e.target.checked; rSave(); RD.wheel.setTeams(rPool()); paintHist(); };
     $('#rClear').onclick = () => { RD.hist = []; RD.used = []; rSave(); RD.wheel.setTeams(rPool()); const m = $('#rMsg'); m.hidden = true; paintHist(); };
     $('#rSpin').onclick = async () => {
+      if (RD.spinning) return;
       RD.refilled = false;
       const pool = rPool();
       if (!pool.length) return;
       RD.wheel.setTeams(pool);
-      const btn = $('#rSpin'), who = $('#rWho').value.trim().slice(0, 40), m = $('#rMsg'), host = $('#rlRes');
-      RD.spinning = true; btn.disabled = $('#rSkip').disabled = true; $('#rWho').disabled = true; $('#rNoRep').disabled = true; m.hidden = true; if (host) host.inert = true;
-      const tm = await RD.wheel.spin();
-      RD.spinning = false; if (host) host.inert = false;
-      rRecord(who, tm); rSay(who, tm); $('#rSkip').disabled = false;
-      btn.disabled = false; $('#rWho').disabled = false; $('#rNoRep').disabled = false;
-      paintHist();
+      const who = $('#rWho').value.trim().slice(0, 40), m = $('#rMsg');
+      m.hidden = true;
+      lockResenha(true);
+      const tm = await spinWith(RD.wheel);
+      if (tm) rRecord(who, tm);
+      lockResenha(false);
+      if (tm) { rSay(who, tm); paintHist(); }
     };
     $('#rSkip').onclick = () => {
       RD.refilled = false;
@@ -735,12 +772,17 @@
     const t = T(); if (!t) return;
     const num = v => v === '' ? null : Math.max(0, parseInt(v, 10) || 0);
     if (d.g) {
-      t.matches.find(x => x.id === d.g)[d.side] = num(e.target.value);
+      const m = t.matches.find(x => x.id === d.g);
+      if (!m || (d.side !== 'hs' && d.side !== 'as')) return;
+      m[d.side] = num(e.target.value);
       Store.save(); renderTable(); renderProfiles(); progress();
     } else if (d.ko) {
-      const m = t.ko.find(x => x.id === d.ko), before = winner(t, m), hadChamp = t.champion;
-      if (d.side === 'pen') m.pen = e.target.value || null;
+      const m = t.ko.find(x => x.id === d.ko);
+      if (!m || !['hs', 'as', 'pen'].includes(d.side) || !slot(t, m.a) || !slot(t, m.b)) return;
+      const before = winner(t, m), hadChamp = t.champion;
+      if (d.side === 'pen') m.pen = e.target.value === 'a' || e.target.value === 'b' ? e.target.value : null;
       else { m[d.side] = num(e.target.value); if (m.hs !== m.as) m.pen = null; }
+      // Mudou o vencedor (ou o perdedor da semifinal): tudo que dependia dele volta a "sem placar".
       if (winner(t, m) !== before) resetAfter(t, m.id);
       syncChampion(t); Store.save(); render();
       if (t.champion && t.champion !== hadChamp) fx(t.champion);
@@ -761,7 +803,7 @@
   $('#gHead').onclick = () => {
     if (!T()) return;
     Store.setUi('open', !Store.getUi('open')); renderHead();
-    setTimeout(scheduleLinks, 480);
+    scheduleLinks(); setTimeout(scheduleLinks, 480);
   };
 
   Store.init().then(() => Store.mount(render));
